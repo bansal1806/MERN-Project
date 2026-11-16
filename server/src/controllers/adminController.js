@@ -40,6 +40,9 @@ export async function setVendorStatus(req, res) {
   const { status, reason } = vendorStatusSchema.parse(req.body);
   const vendor = await Vendor.findById(idParam(req));
   if (!vendor) throw new ApiError(404, 'VENDOR_NOT_FOUND', 'Vendor not found');
+  if (status === 'approved' && (!vendor.address || !vendor.location || !vendor.vendorType?.length)) {
+    throw new ApiError(409, 'VENDOR_INCOMPLETE', 'Vendor must add address, map location and vendor type before approval');
+  }
 
   vendor.status = status;
   vendor.statusReason = reason;

@@ -34,7 +34,7 @@ test('health check and 404 format', async () => {
   const health = await api.get('/api/v1/health').expect(200);
   assert.equal(health.body.data.db, 'connected');
   const missing = await api.get('/api/v1/nope').expect(404);
-  assert.deepEqual(Object.keys(missing.body), ['success', 'error']);
+  assert.deepEqual(Object.keys(missing.body), ['success', 'message', 'error']);
   assert.equal(missing.body.error.code, 'NOT_FOUND');
 });
 
@@ -314,4 +314,72 @@ test('quick add without quantity, cart by days, monthly earnings', async () => {
   assert.equal(earnings.body.data.month.key, month);
   assert.equal(earnings.body.data.month.bookings, 1);
   await api.get('/api/v1/vendor/earnings?month=2026-13').set(as(state.vendor.token)).expect(400);
+});
+
+test('email and password login for the frontend auth page', async () => {
+  const register = (body) => api.post('/api/auth/register').send({ businessName: '', adminCode: '', ...body });
+  const login = (body) => api.post('/api/auth/login').send(body);
+
+  const customer = await register({ name: 'Neha', email: 'Neha@Example.com', password: 'secret123', role: 'customer' }).expect(201);
+  assert.equal(customer.body.user.role, 'customer');
+  assert.equal(customer.body.user.email, 'neha@example.com');
+  assert.ok(customer.body.token);
+  assert.equal(JSON.stringify(customer.body).includes('passwordHash'), false);
+
+  const dup = await register({ name: 'Neha', email: 'neha@example.com', password: 'secret123' }).expect(409);
+  assert.equal(dup.body.message, dup.body.error.message);
+
+  await register({ name: 'Short', email: 'short@example.com', password: '123' }).expect(400);
+  const wrong = await login({ email: 'neha@example.com', password: 'wrongpass', role: 'customer' }).expect(401);
+  assert.equal(wrong.body.message, 'Incorrect email or password');
+
+  const ok = await login({ email: 'neha@example.com', password: 'secret123', role: 'customer' }).expect(200);
+  const me = await api.get('/api/v1/users/me').set(as(ok.body.token)).expect(200);
+  assert.equal(me.body.data.name, 'Neha');
+  assert.equal(me.body.data.passwordHash, undefined);
+  await login({ email: 'neha@example.com', password: 'secret123', role: 'vendor' }).expect(403);
+
+  await register({ name: 'Vik', email: 'vik@example.com', password: 'secret123', role: 'vendor' }).expect(400);
+  const vendor = await register({
+    name: 'Vik',
+    email: 'vik@example.com',
+    password: 'secret123',
+    role: 'vendor',
+    businessName: 'Vik Tents',
+  }).expect(201);
+  assert.equal(vendor.body.user.role, 'vendor');
+  assert.equal(vendor.body.user.vendorStatus, 'pending');
+  await api.get('/api/v1/vendor/listings').set(as(vendor.body.token)).expect(403);
+
+  const pending = await api.get('/api/v1/admin/vendors?status=pending').set(as(state.admin.token)).expect(200);
+  const vikVendor = pending.body.data.find((v) => v.businessName === 'Vik Tents');
+  const incomplete = await api
+    .patch(`/api/v1/admin/vendors/${vikVendor.id}/status`)
+    .set(as(state.admin.token))
+    .send({ status: 'approved' })
+    .expect(409);
+  assert.equal(incomplete.body.error.code, 'VENDOR_INCOMPLETE');
+
+  await api
+    .post('/api/v1/vendors/apply')
+    .set(as(vendor.body.token))
+    .send({ businessName: 'Vik Tents', vendorType: ['tent'], address: 'Sodala, Jaipur', location: { lng: 75.77, lat: 26.9 } })
+    .expect(200);
+  await api.patch(`/api/v1/admin/vendors/${vikVendor.id}/status`).set(as(state.admin.token)).send({ status: 'approved' }).expect(200);
+  const vendorLogin = await login({ email: 'vik@example.com', password: 'secret123', role: 'vendor' }).expect(200);
+  assert.equal(vendorLogin.body.user.vendorStatus, 'approved');
+  await api.get('/api/v1/vendor/listings').set(as(vendorLogin.body.token)).expect(200);
+
+  const noCode = await register({ name: 'Boss', email: 'boss@example.com', password: 'secret123', role: 'admin' }).expect(403);
+  assert.equal(noCode.body.error.code, 'ADMIN_CODE_INVALID');
+  const admin = await register({
+    name: 'Boss',
+    email: 'boss@example.com',
+    password: 'secret123',
+    role: 'admin',
+    adminCode: 'test-admin-code',
+  }).expect(201);
+  await api.get('/api/v1/admin/reports/summary').set(as(admin.body.token)).expect(200);
+
+  await api.post('/api/v1/auth/login').send({ email: 'boss@example.com', password: 'secret123', role: 'admin' }).expect(200);
 });

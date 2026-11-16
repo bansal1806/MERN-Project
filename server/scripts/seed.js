@@ -4,12 +4,14 @@ import { connectDB } from '../src/config/db.js';
 import { Booking, Cart, Category, Counter, Dispute, Listing, User, Vendor, AvailabilityBlock } from '../src/models/index.js';
 import { priceBooking } from '../src/services/pricing.js';
 import { toDay, addDays } from '../src/utils/dates.js';
+import { hashPassword } from '../src/utils/password.js';
 
 if (isProd) {
   console.error('Refusing to seed a production database');
   process.exit(1);
 }
 
+const DEMO_PASSWORD = 'utsav123';
 const MALVIYA_NAGAR = [75.8243, 26.8549];
 const point = (lng, lat) => ({ type: 'Point', coordinates: [lng, lat] });
 const kmFromMalviyaNagar = (km) => point(MALVIYA_NAGAR[0], MALVIYA_NAGAR[1] + km / 111.2);
@@ -201,26 +203,27 @@ async function seed() {
   const categoryId = Object.fromEntries(categories.map((c) => [c.slug, c._id]));
 
   const now = new Date();
+  const passwordHash = await hashPassword(DEMO_PASSWORD);
   const [admin, ramesh, vikram, suresh, priya, rohit, aarav] = await User.insertMany([
-    { name: 'Ops Admin', phone: '+919000000001', roles: ['customer', 'admin'], consentAt: now },
-    { name: 'Ramesh Kumar', phone: '+919000000002', roles: ['customer', 'vendor'], consentAt: now },
-    { name: 'Vikram Singh', phone: '+919000000005', roles: ['customer', 'vendor'], consentAt: now },
-    { name: 'Suresh Meena', phone: '+919000000006', consentAt: now },
+    { name: 'Ops Admin', phone: '+919000000001', email: 'admin@utsavrent.in', passwordHash, roles: ['customer', 'admin'], consentAt: now },
+    { name: 'Ramesh Kumar', phone: '+919000000002', email: 'royal@utsavrent.in', passwordHash, roles: ['customer', 'vendor'], consentAt: now },
+    { name: 'Vikram Singh', phone: '+919000000005', email: 'pinkcity@utsavrent.in', passwordHash, roles: ['customer', 'vendor'], consentAt: now },
+    { name: 'Suresh Meena', phone: '+919000000006', email: 'shreeram@utsavrent.in', passwordHash, consentAt: now },
     {
       name: 'Priya Sharma',
-      phone: '+919000000003',
+      phone: '+919000000003', email: 'priya@utsavrent.in', passwordHash,
       consentAt: now,
       addresses: [{ label: 'Home', line1: '12 Malviya Nagar', city: 'Jaipur', pincode: '302017', location: point(...MALVIYA_NAGAR) }],
     },
     {
       name: 'Rohit Verma',
-      phone: '+919000000004',
+      phone: '+919000000004', email: 'rohit@utsavrent.in', passwordHash,
       consentAt: now,
       addresses: [{ label: 'College', line1: 'JKLU Campus, Mahapura', city: 'Jaipur', pincode: '302026', location: point(75.6497, 26.8361) }],
     },
     {
       name: 'Aarav Sharma',
-      phone: '+919000000007',
+      phone: '+919000000007', email: 'aarav@utsavrent.in', passwordHash,
       consentAt: now,
       addresses: [{ label: 'Home', line1: '45 Vaishali Nagar', city: 'Jaipur', pincode: '302021', location: point(75.7266, 26.9115) }],
     },
@@ -412,14 +415,19 @@ async function seed() {
     responses: [{ by: ramesh._id, role: 'vendor', message: 'Minor floral frame damage on one chair', files: [] }],
   });
 
-  console.log('\nSeed complete. Log in with these phones (OTP prints in the server console):');
-  console.log(`  Admin     ${admin.phone}`);
-  console.log(`  Vendor    ${ramesh.phone}  (Royal Decorators Jaipur)`);
-  console.log(`  Vendor    ${vikram.phone}  (PinkCity Lights & DJ)`);
-  console.log(`  Applicant ${suresh.phone}  (Shree Ram Tent House, waiting for approval)`);
-  console.log(`  Customer  ${priya.phone}  (Priya)`);
-  console.log(`  Customer  ${rohit.phone}  (Rohit)`);
-  console.log(`  Customer  ${aarav.phone}  (Aarav)`);
+  console.log(`\nSeed complete. Password for every account: ${DEMO_PASSWORD} (phone OTP also works)`);
+  const accounts = [
+    ['Admin', admin, 'Ops team'],
+    ['Vendor', ramesh, 'Royal Decorators Jaipur'],
+    ['Vendor', vikram, 'PinkCity Lights & DJ'],
+    ['Vendor', suresh, 'Shree Ram Tent House, waiting for approval'],
+    ['Customer', priya, 'Priya'],
+    ['Customer', rohit, 'Rohit'],
+    ['Customer', aarav, 'Aarav'],
+  ];
+  for (const [role, user, note] of accounts) {
+    console.log(`  ${role.padEnd(9)} ${user.email.padEnd(24)} ${user.phone}  (${note})`);
+  }
   console.log(`${categories.length} categories, ${listings.length} listings, ${bookings.length} bookings in ${mongoose.connection.name} (${env.NODE_ENV})`);
 }
 

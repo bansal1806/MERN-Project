@@ -9,6 +9,7 @@ const envSchema = z.object({
   JWT_ACCESS_SECRET: z.string().min(32, 'JWT_ACCESS_SECRET must be at least 32 characters'),
   ACCESS_TOKEN_TTL: z.string().default('15m'),
   REFRESH_TOKEN_DAYS: z.coerce.number().default(7),
+  ADMIN_SIGNUP_CODE: z.string().min(8, 'ADMIN_SIGNUP_CODE must be at least 8 characters').optional(),
 });
 
 const parsed = envSchema.safeParse(process.env);

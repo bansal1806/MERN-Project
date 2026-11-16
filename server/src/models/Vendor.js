@@ -18,10 +18,7 @@ const vendorSchema = new mongoose.Schema(
   {
     userId: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true, unique: true },
     businessName: { type: String, required: true, trim: true },
-    vendorType: {
-      type: [{ type: String, enum: VENDOR_TYPES }],
-      validate: { validator: (v) => v.length > 0, message: 'Pick at least one vendor type' },
-    },
+    vendorType: { type: [{ type: String, enum: VENDOR_TYPES }], default: [] },
     description: { type: String, default: '' },
     logoUrl: String,
     gstin: String,
@@ -32,8 +29,8 @@ const vendorSchema = new mongoose.Schema(
       upiId: String,
       bankLast4: String,
     },
-    address: { type: String, required: true },
-    location: { type: pointSchema, required: true },
+    address: String,
+    location: { type: pointSchema, default: undefined },
     serviceRadiusKm: { type: Number, default: 15 },
     status: { type: String, enum: VENDOR_STATUSES, default: 'pending' },
     statusReason: String,

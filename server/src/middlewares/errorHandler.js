@@ -39,5 +39,5 @@ export function errorHandler(err, req, res, next) {
   };
   if (known?.details) error.details = known.details;
 
-  res.status(statusCode).json({ success: false, error });
+  res.status(statusCode).json({ success: false, message: error.message, error });
 }
