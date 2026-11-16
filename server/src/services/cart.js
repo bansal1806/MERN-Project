@@ -1,5 +1,6 @@
 import { Listing } from '../models/index.js';
 import { ApiError } from '../utils/ApiError.js';
+import { daysBetweenInclusive } from '../utils/dates.js';
 import { priceBooking } from './pricing.js';
 
 const AMOUNT_KEYS = ['rent', 'deliveryFee', 'setupFee', 'protectionFee', 'convenienceFee', 'gst', 'deposit', 'total'];
@@ -72,6 +73,7 @@ export async function buildCartView(cart) {
     items,
     startDate: cart.startDate ?? null,
     endDate: cart.endDate ?? null,
+    days: hasDates ? daysBetweenInclusive(cart.startDate, cart.endDate) : null,
     fulfilment: cart.fulfilment,
     protection: cart.protection,
     eventAddressId: cart.eventAddressId ?? null,
