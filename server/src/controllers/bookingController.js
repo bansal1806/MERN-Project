@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { Booking, Dispute } from '../models/index.js';
 import { ApiError } from '../utils/ApiError.js';
 import { ok } from '../utils/respond.js';
+import { addDays } from '../utils/dates.js';
 import { day, idParam, objectId, pagination } from '../utils/validators.js';
 import { bookingRole, CONTACT_VISIBLE_STATUSES } from '../services/access.js';
 import { cancelBooking, checkout as runCheckout, confirmDelivery as runConfirmDelivery } from '../services/booking.js';
@@ -9,6 +10,7 @@ import { cancelBooking, checkout as runCheckout, confirmDelivery as runConfirmDe
 const checkoutSchema = z.object({
   startDate: day.optional(),
   endDate: day.optional(),
+  days: z.number().int().min(1).max(60).optional(),
   eventAddressId: objectId.optional(),
   fulfilment: z.object({ delivery: z.boolean(), setup: z.boolean() }).partial().optional(),
   protection: z.boolean().optional(),
@@ -34,7 +36,11 @@ function withVendor(booking) {
 const vendorPopulate = { path: 'vendorId', select: 'businessName logoUrl userId', populate: { path: 'userId', select: 'phone' } };
 
 export async function checkout(req, res) {
-  const input = checkoutSchema.parse(req.body);
+  const { days, ...input } = checkoutSchema.parse(req.body);
+  if (days) {
+    if (!input.startDate) throw new ApiError(400, 'DATES_REQUIRED', 'Choose a start date along with the number of days');
+    input.endDate = addDays(input.startDate, days - 1);
+  }
   const bookings = await runCheckout(req.user, input);
   ok(
     res,

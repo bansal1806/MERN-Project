@@ -9,7 +9,12 @@ import { acceptBooking, markDelivered, markReturned, rejectBooking } from '../se
 
 const photos = z.array(z.url()).min(settings.minHandoverPhotos, `Upload at least ${settings.minHandoverPhotos} photos`).max(10);
 
+const EARNING_STATUSES = ['confirmed', 'delivered', 'in_use', 'returned', 'disputed', 'completed'];
+
 const listSchema = pagination.extend({ status: z.string().optional() });
+const earningsSchema = z.object({
+  month: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/, 'Use YYYY-MM').optional(),
+});
 const rejectSchema = z.object({ reason: z.string().trim().min(3).max(300) });
 const deliverSchema = z.object({ photos });
 const returnSchema = z
@@ -86,9 +91,29 @@ export async function markReturn(req, res) {
   ok(res, await reload(booking._id));
 }
 
+function monthRange(key) {
+  const [year, month] = key.split('-').map(Number);
+  return { from: new Date(Date.UTC(year, month - 1, 1)), to: new Date(Date.UTC(year, month, 1)) };
+}
+
 export async function earnings(req, res) {
+  const { month } = earningsSchema.parse(req.query);
+  const monthKey = month ?? new Date().toISOString().slice(0, 7);
+  const { from, to } = monthRange(monthKey);
+
+  const [monthRow] = await Booking.aggregate([
+    {
+      $match: {
+        vendorId: req.vendor._id,
+        status: { $in: EARNING_STATUSES },
+        startDate: { $gte: from, $lt: to },
+      },
+    },
+    { $group: { _id: null, payout: { $sum: '$amounts.vendorPayout' }, bookings: { $sum: 1 } } },
+  ]);
+
   const rows = await Booking.aggregate([
-    { $match: { vendorId: req.vendor._id, status: { $in: ['confirmed', 'delivered', 'in_use', 'returned', 'disputed', 'completed'] } } },
+    { $match: { vendorId: req.vendor._id, status: { $in: EARNING_STATUSES } } },
     {
       $group: {
         _id: { $cond: [{ $eq: ['$status', 'completed'] }, 'paid', 'upcoming'] },
@@ -104,5 +129,10 @@ export async function earnings(req, res) {
     const { _id, ...rest } = rows.find((r) => r._id === key) ?? { _id: key, ...empty };
     return rest;
   };
-  ok(res, { paid: pick('paid'), upcoming: pick('upcoming'), commissionRate: req.vendor.commissionRate });
+  ok(res, {
+    month: { key: monthKey, payout: monthRow?.payout ?? 0, bookings: monthRow?.bookings ?? 0 },
+    paid: pick('paid'),
+    upcoming: pick('upcoming'),
+    commissionRate: req.vendor.commissionRate,
+  });
 }

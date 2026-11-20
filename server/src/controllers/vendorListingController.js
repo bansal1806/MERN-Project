@@ -37,8 +37,8 @@ const listingFields = z
 const createSchema = listingFields
   .required({ type: true, categoryId: true, title: true })
   .superRefine((v, ctx) => {
-    if (v.type === 'rental' && (v.quantity == null || v.pricePerDay == null)) {
-      ctx.addIssue({ code: 'custom', message: 'Rental listings need quantity and pricePerDay', path: ['pricePerDay'] });
+    if (v.type === 'rental' && v.pricePerDay == null) {
+      ctx.addIssue({ code: 'custom', message: 'Rental listings need pricePerDay', path: ['pricePerDay'] });
     }
     if (v.type === 'service' && (v.priceFrom == null || !v.priceUnit)) {
       ctx.addIssue({ code: 'custom', message: 'Service listings need priceFrom and priceUnit', path: ['priceFrom'] });
@@ -75,6 +75,7 @@ export async function create(req, res) {
   await assertCategory(data.categoryId);
   const listing = await Listing.create({
     ...data,
+    quantity: data.type === 'rental' ? data.quantity ?? 1 : data.quantity,
     vendorId: req.vendor._id,
     location: data.location ?? { type: 'Point', coordinates: [...req.vendor.location.coordinates] },
     status: 'pending_review',

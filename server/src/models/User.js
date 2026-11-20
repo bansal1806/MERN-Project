@@ -14,8 +14,9 @@ const addressSchema = new mongoose.Schema({
 const userSchema = new mongoose.Schema(
   {
     name: { type: String, trim: true, default: '' },
-    phone: { type: String, required: true, unique: true },
+    phone: { type: String },
     email: { type: String, trim: true, lowercase: true },
+    passwordHash: { type: String, select: false },
     avatarUrl: String,
     roles: { type: [{ type: String, enum: ROLES }], default: ['customer'] },
     addresses: [addressSchema],
@@ -27,6 +28,16 @@ const userSchema = new mongoose.Schema(
   schemaOptions(),
 );
 
+userSchema.index({ phone: 1 }, { unique: true, sparse: true });
 userSchema.index({ email: 1 }, { unique: true, sparse: true });
+
+userSchema.set('toJSON', {
+  virtuals: true,
+  versionKey: false,
+  transform: (doc, ret) => {
+    delete ret.passwordHash;
+    return ret;
+  },
+});
 
 export const User = mongoose.model('User', userSchema);

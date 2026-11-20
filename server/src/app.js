@@ -7,6 +7,7 @@ import rateLimit from 'express-rate-limit';
 
 import { env } from './config/env.js';
 import routes from './routes/index.js';
+import authRoutes from './routes/authRoutes.js';
 import { ApiError } from './utils/ApiError.js';
 import { notFound, errorHandler } from './middlewares/errorHandler.js';
 
@@ -30,6 +31,7 @@ app.use(
 );
 
 app.use('/api/v1', routes);
+app.use('/api/auth', authRoutes);
 
 app.use(notFound);
 app.use(errorHandler);

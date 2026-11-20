@@ -38,16 +38,16 @@ const updateSchema = z.object({
 
 export async function apply(req, res) {
   const { pan, ...data } = applySchema.parse(req.body);
-  if (await Vendor.exists({ userId: req.user._id })) {
-    throw new ApiError(409, 'VENDOR_EXISTS', 'You have already applied as a vendor');
+  const existing = await Vendor.findOne({ userId: req.user._id });
+  if (existing && !['pending', 'rejected'].includes(existing.status)) {
+    throw new ApiError(409, 'VENDOR_EXISTS', 'You are already a vendor');
   }
-  const vendor = await Vendor.create({
-    ...data,
-    userId: req.user._id,
-    panMasked: pan ? `XXXXXX${pan.slice(-4)}` : undefined,
-    status: 'pending',
-  });
-  ok(res, vendor, { status: 201 });
+
+  const vendor = existing ?? new Vendor({ userId: req.user._id });
+  Object.assign(vendor, data, { status: 'pending', statusReason: undefined });
+  if (pan) vendor.panMasked = `XXXXXX${pan.slice(-4)}`;
+  await vendor.save();
+  ok(res, vendor, { status: existing ? 200 : 201 });
 }
 
 export async function getMyVendor(req, res) {

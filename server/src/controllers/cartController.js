@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { Cart, Listing } from '../models/index.js';
 import { ApiError } from '../utils/ApiError.js';
 import { ok } from '../utils/respond.js';
-import { toDay } from '../utils/dates.js';
+import { addDays, toDay } from '../utils/dates.js';
 import { day, objectId } from '../utils/validators.js';
 import { buildCartView } from '../services/cart.js';
 
@@ -11,6 +11,7 @@ const cartSchema = z
     items: z.array(z.object({ listingId: objectId, qty: z.number().int().min(1).max(500) })).max(30),
     startDate: day.nullable().optional(),
     endDate: day.nullable().optional(),
+    days: z.number().int().min(1).max(60).optional(),
     fulfilment: z.object({ delivery: z.boolean(), setup: z.boolean() }).partial().optional(),
     protection: z.boolean().optional(),
     eventAddressId: objectId.nullable().optional(),
@@ -52,6 +53,10 @@ export async function replaceCart(req, res) {
   cart.items = [...merged].map(([listingId, qty]) => ({ listingId, qty }));
   if (data.startDate !== undefined) cart.startDate = data.startDate ? toDay(data.startDate) : undefined;
   if (data.endDate !== undefined) cart.endDate = data.endDate ? toDay(data.endDate) : undefined;
+  if (data.days) {
+    if (!cart.startDate) throw new ApiError(400, 'DATES_REQUIRED', 'Choose a start date along with the number of days');
+    cart.endDate = addDays(cart.startDate, data.days - 1);
+  }
   if (data.fulfilment) cart.fulfilment = { ...cart.fulfilment.toObject(), ...data.fulfilment };
   if (data.protection !== undefined) cart.protection = data.protection;
   if (data.eventAddressId !== undefined) cart.eventAddressId = data.eventAddressId ?? undefined;
