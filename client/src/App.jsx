@@ -1,13 +1,18 @@
 import React, { useState } from 'react';
 import { Routes, Route, NavLink, Link, useNavigate, Navigate } from 'react-router-dom';
-import { ShoppingCart, User, Store, ShieldCheck, LogIn, LogOut } from 'lucide-react';
+import { ShoppingCart, User, Store, ShieldCheck, LogIn, LogOut, CalendarCheck, FileText } from 'lucide-react';
 import { useAuth } from './context/AuthContext';
 
 import HomePage from './pages/HomePage';
 import CartPage from './pages/CartPage';
+import ProfilePage from './pages/ProfilePage';
 import VendorDashboardPage from './pages/VendorDashboardPage';
+import VendorOnboardingPage from './pages/VendorOnboardingPage';
 import AdminPage from './pages/AdminPage';
 import AuthPage from './pages/AuthPage';
+import ListingDetailPage from './pages/ListingDetailPage';
+import BookingsPage from './pages/BookingsPage';
+import QuotesPage from './pages/QuotesPage';
 
 function ProtectedRoute({ allowedRoles, children }) {
   const { user } = useAuth();
@@ -27,7 +32,7 @@ export default function App() {
       title: 'Traditional Floral Backdrop Set',
       dates: '24 Dec - 26 Dec',
       total: 4000,
-      status: 'DELIVERED',
+      status: 'delivered',
     },
   ]);
 
@@ -37,9 +42,9 @@ export default function App() {
   const addToCart = (listing) => {
     const existing = cart.find((item) => item.id === listing.id);
     if (existing) {
-      setCart(cart.map((item) => (item.id === listing.id ? { ...item, qty: item.qty + 1 } : item)));
+      setCart(cart.map((item) => (item.id === listing.id ? { ...item, qty: item.qty + (listing.qty || 1) } : item)));
     } else {
-      setCart([...cart, { ...listing, qty: 1 }]);
+      setCart([...cart, { ...listing, qty: listing.qty || 1, days: listing.days || 2 }]);
     }
   };
 
@@ -62,7 +67,13 @@ export default function App() {
 
           <nav className="nav-links">
             <NavLink to="/" end className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}>
-              <User size={15} /> Customer Home
+              <User size={15} /> Explore
+            </NavLink>
+            <NavLink to="/quotes" className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}>
+              <FileText size={15} /> Custom Quotes
+            </NavLink>
+            <NavLink to="/bookings" className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}>
+              <CalendarCheck size={15} /> My Bookings
             </NavLink>
             <NavLink to="/vendor" className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}>
               <Store size={15} /> Vendor Desk
@@ -75,9 +86,13 @@ export default function App() {
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
             {user ? (
               <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                <span style={{ fontSize: '0.75rem', background: '#1e293b', color: '#f59e0b', padding: '0.3rem 0.6rem', borderRadius: '0.4rem', fontWeight: '700' }}>
+                <Link
+                  to="/profile"
+                  title="Open Profile & GST Settings"
+                  style={{ fontSize: '0.75rem', background: '#1e293b', color: '#f59e0b', padding: '0.3rem 0.6rem', borderRadius: '0.4rem', fontWeight: '700', textDecoration: 'none' }}
+                >
                   {user.name} ({user.role})
-                </span>
+                </Link>
                 <button
                   onClick={() => { logout(); navigate('/auth'); }}
                   className="cart-button"
@@ -108,7 +123,25 @@ export default function App() {
       <main className="main-container">
         <Routes>
           <Route path="/" element={<HomePage addToCart={addToCart} />} />
+          <Route path="/listings/:id" element={<ListingDetailPage addToCart={addToCart} />} />
+          <Route path="/quotes" element={<QuotesPage />} />
           <Route path="/auth" element={<AuthPage />} />
+          <Route
+            path="/profile"
+            element={
+              <ProtectedRoute allowedRoles={['customer', 'vendor', 'admin']}>
+                <ProfilePage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/bookings"
+            element={
+              <ProtectedRoute allowedRoles={['customer']}>
+                <BookingsPage bookings={bookings} setBookings={setBookings} />
+              </ProtectedRoute>
+            }
+          />
           <Route
             path="/cart"
             element={
@@ -122,10 +155,18 @@ export default function App() {
             }
           />
           <Route
+            path="/vendor/onboarding"
+            element={
+              <ProtectedRoute allowedRoles={['vendor', 'customer']}>
+                <VendorOnboardingPage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
             path="/vendor"
             element={
               <ProtectedRoute allowedRoles={['vendor']}>
-                <VendorDashboardPage bookings={bookings} />
+                <VendorDashboardPage bookings={bookings} setBookings={setBookings} />
               </ProtectedRoute>
             }
           />
@@ -133,7 +174,7 @@ export default function App() {
             path="/admin"
             element={
               <ProtectedRoute allowedRoles={['admin']}>
-                <AdminPage bookings={bookings} />
+                <AdminPage bookings={bookings} setBookings={setBookings} />
               </ProtectedRoute>
             }
           />

@@ -3,7 +3,6 @@ import { Link } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { Search, Calendar, ArrowRight, MapPin, ShoppingCart, Check } from 'lucide-react';
 
-
 const CATEGORIES = [
   { id: 'cat_1', name: 'Backdrops & Mandaps', icon: '🌸' },
   { id: 'cat_2', name: 'Lighting & Sound', icon: '💡' },
@@ -161,15 +160,15 @@ export default function HomePage({ addToCart }) {
 
   return (
     <div>
-     
-          {!user && (
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', background: '#fffbeb', border: '1px solid #fde68a', padding: '0.65rem 1rem', borderRadius: '0.6rem', marginBottom: '1rem', fontSize: '0.82rem' }}>
-        <span>Sign in as a <strong>Customer</strong> to book rentals and track orders.</span>
-        <Link to="/auth?role=customer" className="btn-primary" style={{ padding: '0.35rem 0.75rem', fontSize: '0.75rem', textDecoration: 'none' }}>
-          Customer Login / Register
-        </Link>
-      </div>
-        )}
+      {!user && (
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', background: '#fffbeb', border: '1px solid #fde68a', padding: '0.65rem 1rem', borderRadius: '0.6rem', marginBottom: '1rem', fontSize: '0.82rem' }}>
+          <span>Sign in as a <strong>Customer</strong> to book rentals and track orders.</span>
+          <Link to="/auth?role=customer" className="btn-primary" style={{ padding: '0.35rem 0.75rem', fontSize: '0.75rem', textDecoration: 'none' }}>
+            Customer Login / Register
+          </Link>
+        </div>
+      )}
+
       <div className="hero-banner">
         <h1 className="hero-title">Rent Decor & Event Gear in Jaipur</h1>
         <p className="hero-sub">
@@ -249,16 +248,20 @@ export default function HomePage({ addToCart }) {
           {filteredListings.map((item) => (
             <div key={item.id} className="product-card">
               <div>
-                <div className="card-image-wrapper">
-                  <img src={item.image} alt={item.title} />
-                  <div className="price-tag">₹{item.pricePerDay} / day</div>
-                </div>
+                <Link to={`/listings/${item.id}`} style={{ textDecoration: 'none', color: 'inherit' }}>
+                  <div className="card-image-wrapper">
+                    <img src={item.image} alt={item.title} />
+                    <div className="price-tag">₹{item.pricePerDay} / day</div>
+                  </div>
+                </Link>
 
                 <div className="card-content">
                   <p style={{ fontSize: '0.7rem', fontWeight: '700', color: '#d97706', textTransform: 'uppercase' }}>
                     {item.category}
                   </p>
-                  <h3>{item.title}</h3>
+                  <Link to={`/listings/${item.id}`} style={{ textDecoration: 'none', color: 'inherit' }}>
+                    <h3>{item.title}</h3>
+                  </Link>
                   <p>{item.description}</p>
                   <div
                     style={{
