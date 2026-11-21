@@ -1,30 +1,62 @@
 import { Booking, Dispute } from '../models/index.js';
 import { settings } from '../config/settings.js';
-import { ApiError } from '../utils/ApiError.js';
+import { AppError } from '../utils/AppError.js';
 import { HOUR } from '../utils/dates.js';
 import { runInTransaction } from '../utils/transaction.js';
+import { domainEvents } from '../utils/events.js';
 import { bookingRole } from './access.js';
-import { transition } from './booking.js';
+import { transition } from './stateMachine.js';
+import { queuePayout, refundBooking, returnCredit } from './payment.js';
 
 async function loadBookingFor(user, bookingId) {
   const booking = await Booking.findById(bookingId);
-  if (!booking) throw new ApiError(404, 'BOOKING_NOT_FOUND', 'Booking not found');
+  if (!booking) throw new AppError(404, 'BOOKING_NOT_FOUND', 'Booking not found');
   const role = await bookingRole(user, booking);
-  if (!role) throw new ApiError(404, 'BOOKING_NOT_FOUND', 'Booking not found');
+  if (!role) throw new AppError(404, 'BOOKING_NOT_FOUND', 'Booking not found');
   return { booking, role };
+}
+
+function assertCanRaise(booking, reason, now = Date.now()) {
+  if (reason === 'damage') {
+    throw new AppError(
+      409,
+      'USE_DAMAGE_CLAIM',
+      'Damage is reported by the vendor at pickup, and disputed through the claim',
+    );
+  }
+  if (reason === 'no_show') {
+    if (booking.status !== 'confirmed' || now < booking.startDate.getTime()) {
+      throw new AppError(
+        409,
+        'CANNOT_DISPUTE',
+        'A no-show can be reported only after the start date of a confirmed booking',
+      );
+    }
+    return;
+  }
+  if (!['delivered', 'in_use'].includes(booking.status)) {
+    throw new AppError(409, 'CANNOT_DISPUTE', 'Problems can be reported only after delivery');
+  }
+  const windowHours = booking.source === 'quote' ? settings.disputeWindowHours : settings.deliveryReportHours;
+  const from =
+    booking.source === 'quote'
+      ? (booking.handover.customerConfirmedAt ?? booking.handover.deliveredAt)
+      : booking.handover.deliveredAt;
+  if (from && now - from.getTime() > windowHours * HOUR) {
+    throw new AppError(
+      409,
+      'REPORT_WINDOW_CLOSED',
+      `Problems must be reported within ${windowHours} hours of delivery`,
+    );
+  }
 }
 
 export async function raiseDispute(user, { bookingId, reason, claimAmount, evidence, message }) {
   const { booking, role } = await loadBookingFor(user, bookingId);
-  if (role === 'admin') throw new ApiError(403, 'FORBIDDEN', 'Only the customer or vendor can raise a dispute');
-  if (!['delivered', 'in_use', 'returned'].includes(booking.status)) {
-    throw new ApiError(409, 'CANNOT_DISPUTE', 'Disputes can be raised only after delivery');
-  }
-  const returnedAt = booking.handover?.returnedAt;
-  if (booking.status === 'returned' && Date.now() - returnedAt > settings.disputeWindowHours * HOUR) {
-    throw new ApiError(409, 'DISPUTE_WINDOW_CLOSED', `Disputes must be raised within ${settings.disputeWindowHours} hours of return`);
-  }
-  if (await Dispute.exists({ bookingId })) throw new ApiError(409, 'DISPUTE_EXISTS', 'A dispute already exists for this booking');
+  if (role === 'admin') throw new AppError(403, 'FORBIDDEN', 'Only the customer or vendor can raise a dispute');
+  assertCanRaise(booking, reason);
+  if (await Dispute.exists({ bookingId }))
+    throw new AppError(409, 'DISPUTE_EXISTS', 'A dispute already exists for this booking');
 
   return runInTransaction(async (session) => {
     const [dispute] = await Dispute.create(
@@ -49,42 +81,76 @@ export async function raiseDispute(user, { bookingId, reason, claimAmount, evide
 
 export async function getDisputeFor(user, disputeId) {
   const dispute = await Dispute.findById(disputeId);
-  if (!dispute) throw new ApiError(404, 'DISPUTE_NOT_FOUND', 'Dispute not found');
+  if (!dispute) throw new AppError(404, 'DISPUTE_NOT_FOUND', 'Dispute not found');
   const { role } = await loadBookingFor(user, dispute.bookingId);
   return { dispute, role };
 }
 
 export async function addResponse(user, disputeId, { message, files }) {
   const { dispute, role } = await getDisputeFor(user, disputeId);
-  if (dispute.status !== 'open') throw new ApiError(409, 'DISPUTE_CLOSED', 'This dispute is already resolved');
+  if (dispute.status !== 'open') throw new AppError(409, 'DISPUTE_CLOSED', 'This dispute is already resolved');
   dispute.responses.push({ by: user._id, role, message, files });
   await dispute.save();
+  domainEvents.emit('dispute:response', { dispute, by: user, role });
   return dispute;
 }
 
-export async function resolveDispute(admin, disputeId, { customerShare, vendorShare, note }) {
-  return runInTransaction(async (session) => {
+export async function resolveDispute(admin, disputeId, { customerShare, vendorShare, note, refundAll }) {
+  const result = await runInTransaction(async (session) => {
     const dispute = await Dispute.findById(disputeId).session(session);
-    if (!dispute) throw new ApiError(404, 'DISPUTE_NOT_FOUND', 'Dispute not found');
-    if (dispute.status !== 'open') throw new ApiError(409, 'DISPUTE_CLOSED', 'This dispute is already resolved');
+    if (!dispute) throw new AppError(404, 'DISPUTE_NOT_FOUND', 'Dispute not found');
+    if (dispute.status !== 'open') throw new AppError(409, 'DISPUTE_CLOSED', 'This dispute is already resolved');
 
     const booking = await Booking.findById(dispute.bookingId).session(session);
-    const { deposit } = booking.amounts;
-    if (customerShare + vendorShare !== deposit) {
-      throw new ApiError(400, 'SPLIT_MISMATCH', `Shares must add up to the deposit of ₹${deposit / 100}`);
+    const now = new Date();
+
+    if (refundAll) {
+      dispute.decision = { customerShare: booking.amounts.total, vendorShare: 0, note, decidedBy: admin._id, at: now };
+      dispute.status = 'resolved';
+      await dispute.save({ session });
+      transition(booking, 'cancelled', admin._id, 'Dispute resolved with a full refund');
+      booking.cancellation = {
+        by: 'admin',
+        reason: note ?? dispute.reason,
+        at: now,
+        refundAmount: booking.amounts.total,
+      };
+      await booking.save({ session });
+      return { dispute, booking, refundAll: true };
     }
 
-    const now = new Date();
+    const { deposit } = booking.amounts;
+    if (customerShare + vendorShare !== deposit) {
+      throw new AppError(400, 'SPLIT_MISMATCH', `Shares must add up to the deposit of ₹${deposit / 100}`);
+    }
+
     dispute.decision = { customerShare, vendorShare, note, decidedBy: admin._id, at: now };
     dispute.status = 'resolved';
     await dispute.save({ session });
 
-    transition(booking, 'completed', admin._id, `Dispute resolved: customer ₹${customerShare / 100}, vendor ₹${vendorShare / 100}`);
+    transition(
+      booking,
+      'completed',
+      admin._id,
+      `Dispute resolved: customer ₹${customerShare / 100}, vendor ₹${vendorShare / 100}`,
+    );
     booking.depositRefund = { amount: customerShare, refundedAt: now };
     booking.amounts.vendorPayout += vendorShare;
-    booking.payoutAt = now;
+    if (booking.damageClaim?.status === 'disputed') booking.damageClaim.respondedAt = now;
     await booking.save({ session });
 
     return { dispute, booking };
   });
+
+  if (result.refundAll) {
+    await refundBooking(result.booking, result.booking.amounts.total, { note: 'Dispute: full refund' });
+    if (result.booking.amounts.creditUsed > 0) {
+      await returnCredit(result.booking, result.booking.amounts.creditUsed, 'Dispute: full refund');
+      await result.booking.save();
+    }
+    return { dispute: result.dispute, booking: result.booking };
+  }
+  await refundBooking(result.booking, customerShare, { kind: 'deposit_refund', note: 'Dispute decision' });
+  await queuePayout(result.booking, 'final');
+  return result;
 }

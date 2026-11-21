@@ -1,11 +1,23 @@
 import { Listing } from '../models/index.js';
-import { ApiError } from '../utils/ApiError.js';
+import { AppError } from '../utils/AppError.js';
 import { daysBetweenInclusive } from '../utils/dates.js';
 import { priceBooking } from './pricing.js';
+import { previewDiscounts } from './booking.js';
 
-const AMOUNT_KEYS = ['rent', 'deliveryFee', 'setupFee', 'protectionFee', 'convenienceFee', 'gst', 'deposit', 'total'];
+const AMOUNT_KEYS = [
+  'rent',
+  'deliveryFee',
+  'setupFee',
+  'protectionFee',
+  'convenienceFee',
+  'gst',
+  'deposit',
+  'discount',
+  'creditUsed',
+  'total',
+];
 
-export async function buildCartView(cart) {
+export async function buildCartView(cart, user) {
   const ids = cart.items.map((i) => i.listingId);
   const listings = await Listing.find({ _id: { $in: ids } }).populate('vendorId', 'businessName status commissionRate');
   const byId = new Map(listings.map((l) => [l.id, l]));
@@ -56,10 +68,16 @@ export async function buildCartView(cart) {
         protection: cart.protection,
         commissionRate: vendor.commissionRate,
       });
-      const { commission, vendorPayout, ...customerAmounts } = priced.amounts;
-      vendors.push({ ...base, days: priced.days, items: priced.items, fulfilment: priced.fulfilment, amounts: customerAmounts });
+      const { commission, vendorPayout, gatewayFee, payNow, ...customerAmounts } = priced.amounts;
+      vendors.push({
+        ...base,
+        days: priced.days,
+        items: priced.items,
+        fulfilment: priced.fulfilment,
+        amounts: customerAmounts,
+      });
     } catch (err) {
-      if (!(err instanceof ApiError)) throw err;
+      if (!(err instanceof AppError)) throw err;
       vendors.push({ ...base, error: { code: err.code, message: err.message } });
     }
   }
@@ -69,6 +87,35 @@ export async function buildCartView(cart) {
     ? Object.fromEntries(AMOUNT_KEYS.map((k) => [k, priced.reduce((sum, v) => sum + v.amounts[k], 0)]))
     : null;
 
+  let couponError = null;
+  if (totals && user && (cart.couponCode || cart.useCredit)) {
+    try {
+      const { discount, credit } = await previewDiscounts(
+        user,
+        priced.map((v) => v.amounts),
+        {
+          couponCode: cart.couponCode,
+          useCredit: cart.useCredit,
+        },
+      );
+      totals.discount = discount;
+      totals.creditUsed = credit;
+      totals.total -= discount + credit;
+    } catch (err) {
+      if (!(err instanceof AppError)) throw err;
+      couponError = { code: err.code, message: err.message };
+      if (cart.useCredit) {
+        const { credit } = await previewDiscounts(
+          user,
+          priced.map((v) => v.amounts),
+          { useCredit: true },
+        );
+        totals.creditUsed = credit;
+        totals.total -= credit;
+      }
+    }
+  }
+
   return {
     items,
     startDate: cart.startDate ?? null,
@@ -77,6 +124,10 @@ export async function buildCartView(cart) {
     fulfilment: cart.fulfilment,
     protection: cart.protection,
     eventAddressId: cart.eventAddressId ?? null,
+    couponCode: cart.couponCode ?? null,
+    couponError,
+    useCredit: cart.useCredit ?? false,
+    creditBalance: user?.creditBalance ?? 0,
     vendors,
     totals,
   };

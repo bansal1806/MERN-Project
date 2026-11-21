@@ -1,33 +1,10 @@
-import { z } from 'zod';
 import { Booking, BOOKING_STATUSES } from '../models/index.js';
-import { settings } from '../config/settings.js';
-import { ApiError } from '../utils/ApiError.js';
+import { AppError } from '../utils/AppError.js';
 import { ok } from '../utils/respond.js';
-import { idParam, money, pagination } from '../utils/validators.js';
 import { CONTACT_VISIBLE_STATUSES } from '../services/access.js';
-import { acceptBooking, markDelivered, markReturned, rejectBooking } from '../services/booking.js';
-
-const photos = z.array(z.url()).min(settings.minHandoverPhotos, `Upload at least ${settings.minHandoverPhotos} photos`).max(10);
+import { acceptBooking, markCondition, markDelivered, markReturned, rejectBooking } from '../services/booking.js';
 
 const EARNING_STATUSES = ['confirmed', 'delivered', 'in_use', 'returned', 'disputed', 'completed'];
-
-const listSchema = pagination.extend({ status: z.string().optional() });
-const earningsSchema = z.object({
-  month: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/, 'Use YYYY-MM').optional(),
-});
-const rejectSchema = z.object({ reason: z.string().trim().min(3).max(300) });
-const deliverSchema = z.object({ photos });
-const returnSchema = z
-  .object({
-    photos,
-    condition: z.enum(['good', 'damaged']),
-    claimAmount: money.optional(),
-    note: z.string().max(500).optional(),
-  })
-  .refine((v) => v.condition === 'good' || v.claimAmount > 0, {
-    message: 'Enter the damage claim amount',
-    path: ['claimAmount'],
-  });
 
 function withCustomer(booking) {
   const json = booking.toJSON();
@@ -44,11 +21,12 @@ async function reload(id) {
 }
 
 export async function list(req, res) {
-  const { page, limit, status } = listSchema.parse(req.query);
+  const { page, limit, status } = req.query;
   const filter = { vendorId: req.vendor._id };
   if (status) {
     const statuses = status.split(',');
-    if (statuses.some((s) => !BOOKING_STATUSES.includes(s))) throw new ApiError(400, 'VALIDATION_ERROR', 'Unknown status');
+    if (statuses.some((s) => !BOOKING_STATUSES.includes(s)))
+      throw new AppError(400, 'VALIDATION_ERROR', 'Unknown status');
     filter.status = { $in: statuses };
   }
   const [bookings, total] = await Promise.all([
@@ -63,31 +41,36 @@ export async function list(req, res) {
 }
 
 export async function getOne(req, res) {
-  const booking = await Booking.findOne({ _id: idParam(req), vendorId: req.vendor._id }).populate('customerId', 'name phone');
-  if (!booking) throw new ApiError(404, 'BOOKING_NOT_FOUND', 'Booking not found');
+  const booking = await Booking.findOne({ _id: req.params.id, vendorId: req.vendor._id }).populate(
+    'customerId',
+    'name phone',
+  );
+  if (!booking) throw new AppError(404, 'BOOKING_NOT_FOUND', 'Booking not found');
   ok(res, withCustomer(booking));
 }
 
 export async function accept(req, res) {
-  const booking = await acceptBooking(req.vendor, idParam(req), req.user);
+  const booking = await acceptBooking(req.vendor, req.params.id, req.user);
   ok(res, await reload(booking._id));
 }
 
 export async function reject(req, res) {
-  const { reason } = rejectSchema.parse(req.body);
-  const booking = await rejectBooking(req.vendor, idParam(req), req.user, reason);
+  const booking = await rejectBooking(req.vendor, req.params.id, req.user, req.body.reason);
   ok(res, await reload(booking._id));
 }
 
 export async function deliver(req, res) {
-  const { photos: urls } = deliverSchema.parse(req.body);
-  const booking = await markDelivered(req.vendor, idParam(req), req.user, urls);
+  const booking = await markDelivered(req.vendor, req.params.id, req.user, req.body.photos);
   ok(res, await reload(booking._id));
 }
 
 export async function markReturn(req, res) {
-  const data = returnSchema.parse(req.body);
-  const booking = await markReturned(req.vendor, idParam(req), req.user, data);
+  const booking = await markReturned(req.vendor, req.params.id, req.user, req.body);
+  ok(res, await reload(booking._id));
+}
+
+export async function condition(req, res) {
+  const booking = await markCondition(req.vendor, req.params.id, req.user, req.body);
   ok(res, await reload(booking._id));
 }
 
@@ -97,8 +80,7 @@ function monthRange(key) {
 }
 
 export async function earnings(req, res) {
-  const { month } = earningsSchema.parse(req.query);
-  const monthKey = month ?? new Date().toISOString().slice(0, 7);
+  const monthKey = req.query.month ?? new Date().toISOString().slice(0, 7);
   const { from, to } = monthRange(monthKey);
 
   const [monthRow] = await Booking.aggregate([
@@ -116,7 +98,7 @@ export async function earnings(req, res) {
     { $match: { vendorId: req.vendor._id, status: { $in: EARNING_STATUSES } } },
     {
       $group: {
-        _id: { $cond: [{ $eq: ['$status', 'completed'] }, 'paid', 'upcoming'] },
+        _id: { $cond: [{ $ifNull: ['$payoutAt', false] }, 'paid', 'upcoming'] },
         payout: { $sum: '$amounts.vendorPayout' },
         commission: { $sum: '$amounts.commission' },
         rent: { $sum: '$amounts.rent' },
