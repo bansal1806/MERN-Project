@@ -10,10 +10,6 @@ export function safeEqual(a, b) {
   return x.length === y.length && crypto.timingSafeEqual(x, y);
 }
 
-export function randomToken(bytes = 40) {
+export function randomId(bytes = 16) {
   return crypto.randomBytes(bytes).toString('hex');
-}
-
-export function randomOtp() {
-  return String(crypto.randomInt(0, 1000000)).padStart(6, '0');
 }
