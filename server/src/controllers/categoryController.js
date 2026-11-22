@@ -1,21 +1,6 @@
-import { z } from 'zod';
 import { Category, Listing } from '../models/index.js';
-import { ApiError } from '../utils/ApiError.js';
+import { AppError } from '../utils/AppError.js';
 import { ok } from '../utils/respond.js';
-import { idParam, objectId } from '../utils/validators.js';
-
-const categoryInput = z.object({
-  name: z.string().trim().min(2).max(60),
-  slug: z
-    .string()
-    .trim()
-    .toLowerCase()
-    .regex(/^[a-z0-9-]+$/, 'Slug can have letters, numbers and dashes'),
-  parentId: objectId.nullable().optional(),
-  icon: z.string().max(10).optional(),
-  sortOrder: z.number().int().optional(),
-  isActive: z.boolean().optional(),
-});
 
 export async function listCategories(req, res) {
   const [categories, counts] = await Promise.all([
@@ -42,14 +27,15 @@ export async function listCategories(req, res) {
 }
 
 export async function createCategory(req, res) {
-  const data = categoryInput.parse(req.body);
-  const category = await Category.create(data);
+  const category = await Category.create(req.body);
   ok(res, category, { status: 201 });
 }
 
 export async function updateCategory(req, res) {
-  const data = categoryInput.partial().parse(req.body);
-  const category = await Category.findByIdAndUpdate(idParam(req), data, { returnDocument: 'after', runValidators: true });
-  if (!category) throw new ApiError(404, 'CATEGORY_NOT_FOUND', 'Category not found');
+  const category = await Category.findByIdAndUpdate(req.params.id, req.body, {
+    returnDocument: 'after',
+    runValidators: true,
+  });
+  if (!category) throw new AppError(404, 'CATEGORY_NOT_FOUND', 'Category not found');
   ok(res, category);
 }

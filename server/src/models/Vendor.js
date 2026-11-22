@@ -39,6 +39,8 @@ const vendorSchema = new mongoose.Schema(
     ratingAvg: { type: Number, default: 0 },
     ratingCount: { type: Number, default: 0 },
     strikes: [{ at: Date, bookingId: mongoose.Schema.Types.ObjectId, _id: false }],
+    flaggedForReview: { type: Boolean, default: false },
+    flaggedReason: String,
   },
   schemaOptions(),
 );
