@@ -1,6 +1,6 @@
 import { Booking, AvailabilityBlock } from '../models/index.js';
 import { settings } from '../config/settings.js';
-import { ApiError } from '../utils/ApiError.js';
+import { AppError } from '../utils/AppError.js';
 import { toDay, addDays, eachDay, isoDay } from '../utils/dates.js';
 
 export const RESERVING_STATUSES = ['confirmed', 'delivered', 'in_use', 'returned'];
@@ -43,7 +43,7 @@ export async function assertAvailable(listing, qty, startDate, endDate, options)
   const days = await getAvailability(listing, startDate, endDate, options);
   const short = days.find((d) => d.free < qty);
   if (short) {
-    throw new ApiError(
+    throw new AppError(
       409,
       'BOOKING_UNAVAILABLE',
       `${listing.title}: only ${short.free} available on ${short.date}, you asked for ${qty}`,

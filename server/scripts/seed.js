@@ -1,8 +1,31 @@
 import mongoose from 'mongoose';
 import { env, isProd } from '../src/config/env.js';
 import { connectDB } from '../src/config/db.js';
-import { Booking, Cart, Category, Counter, Dispute, Listing, User, Vendor, AvailabilityBlock } from '../src/models/index.js';
+import {
+  AvailabilityBlock,
+  Booking,
+  Cart,
+  Category,
+  Counter,
+  Dispute,
+  Listing,
+  AuditLog,
+  Coupon,
+  Message,
+  Notification,
+  Organisation,
+  Payment,
+  Quote,
+  RefreshToken,
+  Requirement,
+  Review,
+  Setting,
+  User,
+  Vendor,
+  WebhookEvent,
+} from '../src/models/index.js';
 import { priceBooking } from '../src/services/pricing.js';
+import { queuePayout } from '../src/services/payment.js';
 import { toDay, addDays } from '../src/utils/dates.js';
 import { hashPassword } from '../src/utils/password.js';
 
@@ -196,7 +219,29 @@ const LISTINGS = [
 async function seed() {
   await connectDB();
   await Promise.all(
-    [Booking, Cart, Category, Counter, Dispute, Listing, User, Vendor, AvailabilityBlock].map((m) => m.deleteMany({})),
+    [
+      AuditLog,
+      AvailabilityBlock,
+      Booking,
+      Cart,
+      Category,
+      Coupon,
+      Counter,
+      Dispute,
+      Listing,
+      Message,
+      Notification,
+      Organisation,
+      Payment,
+      Quote,
+      RefreshToken,
+      Requirement,
+      Review,
+      Setting,
+      User,
+      Vendor,
+      WebhookEvent,
+    ].map((m) => m.deleteMany({})),
   );
 
   const categories = await Category.insertMany(CATEGORIES);
@@ -205,27 +250,85 @@ async function seed() {
   const now = new Date();
   const passwordHash = await hashPassword(DEMO_PASSWORD);
   const [admin, ramesh, vikram, suresh, priya, rohit, aarav] = await User.insertMany([
-    { name: 'Ops Admin', phone: '+919000000001', email: 'admin@utsavrent.in', passwordHash, roles: ['customer', 'admin'], consentAt: now },
-    { name: 'Ramesh Kumar', phone: '+919000000002', email: 'royal@utsavrent.in', passwordHash, roles: ['customer', 'vendor'], consentAt: now },
-    { name: 'Vikram Singh', phone: '+919000000005', email: 'pinkcity@utsavrent.in', passwordHash, roles: ['customer', 'vendor'], consentAt: now },
-    { name: 'Suresh Meena', phone: '+919000000006', email: 'shreeram@utsavrent.in', passwordHash, consentAt: now },
+    {
+      name: 'Ops Admin',
+      phone: '+919000000001',
+      email: 'admin@utsavrent.in',
+      passwordHash,
+      role: 'admin',
+      consentAt: now,
+    },
+    {
+      name: 'Ramesh Kumar',
+      phone: '+919000000002',
+      email: 'royal@utsavrent.in',
+      passwordHash,
+      role: 'vendor',
+      consentAt: now,
+    },
+    {
+      name: 'Vikram Singh',
+      phone: '+919000000005',
+      email: 'pinkcity@utsavrent.in',
+      passwordHash,
+      role: 'vendor',
+      consentAt: now,
+    },
+    {
+      name: 'Suresh Meena',
+      phone: '+919000000006',
+      email: 'shreeram@utsavrent.in',
+      passwordHash,
+      role: 'vendor',
+      consentAt: now,
+    },
     {
       name: 'Priya Sharma',
-      phone: '+919000000003', email: 'priya@utsavrent.in', passwordHash,
+      phone: '+919000000003',
+      email: 'priya@utsavrent.in',
+      passwordHash,
       consentAt: now,
-      addresses: [{ label: 'Home', line1: '12 Malviya Nagar', city: 'Jaipur', pincode: '302017', location: point(...MALVIYA_NAGAR) }],
+      addresses: [
+        {
+          label: 'Home',
+          line1: '12 Malviya Nagar',
+          city: 'Jaipur',
+          pincode: '302017',
+          location: point(...MALVIYA_NAGAR),
+        },
+      ],
     },
     {
       name: 'Rohit Verma',
-      phone: '+919000000004', email: 'rohit@utsavrent.in', passwordHash,
+      phone: '+919000000004',
+      email: 'rohit@utsavrent.in',
+      passwordHash,
       consentAt: now,
-      addresses: [{ label: 'College', line1: 'JKLU Campus, Mahapura', city: 'Jaipur', pincode: '302026', location: point(75.6497, 26.8361) }],
+      addresses: [
+        {
+          label: 'College',
+          line1: 'JKLU Campus, Mahapura',
+          city: 'Jaipur',
+          pincode: '302026',
+          location: point(75.6497, 26.8361),
+        },
+      ],
     },
     {
       name: 'Aarav Sharma',
-      phone: '+919000000007', email: 'aarav@utsavrent.in', passwordHash,
+      phone: '+919000000007',
+      email: 'aarav@utsavrent.in',
+      passwordHash,
       consentAt: now,
-      addresses: [{ label: 'Home', line1: '45 Vaishali Nagar', city: 'Jaipur', pincode: '302021', location: point(75.7266, 26.9115) }],
+      addresses: [
+        {
+          label: 'Home',
+          line1: '45 Vaishali Nagar',
+          city: 'Jaipur',
+          pincode: '302021',
+          location: point(75.7266, 26.9115),
+        },
+      ],
     },
   ]);
 
@@ -330,7 +433,13 @@ async function seed() {
       protection: priced.protection,
       amounts: priced.amounts,
       status,
-      statusHistory: history.map((s) => ({ status: s, at: now, by: customer._id })),
+      statusHistory: ['awaiting_payment', ...history].map((s) => ({ status: s, at: now, by: customer._id })),
+      payment: {
+        orderId: `order_seed_${seq}`,
+        paymentId: `pay_seed_${seq}`,
+        paidAt: now,
+        paidAmount: priced.amounts.total,
+      },
       ...extra,
     };
   };
@@ -389,7 +498,7 @@ async function seed() {
       history: ['pending_vendor', 'confirmed', 'delivered', 'in_use', 'returned', 'completed'],
       extra: {
         handover: { deliveryPhotos: photos, returnPhotos: photos, condition: 'good' },
-        payoutAt: now,
+        depositRefund: { refundedAt: now },
       },
     }),
     makeBooking({
@@ -404,7 +513,47 @@ async function seed() {
   ]);
   await Counter.create({ _id: `booking-${year}`, seq });
 
+  await Payment.insertMany(
+    bookings.map((b) => ({
+      kind: 'charge',
+      bookingId: b._id,
+      bookingIds: [b._id],
+      userId: b.customerId,
+      vendorId: b.vendorId,
+      amount: b.amounts.total,
+      razorpayId: b.payment.orderId,
+      razorpayOrderId: b.payment.orderId,
+      razorpayPaymentId: b.payment.paymentId,
+      status: 'success',
+      note: 'Seed data',
+    })),
+  );
+  const completed = bookings.find((b) => b.status === 'completed');
+  completed.depositRefund.amount = completed.amounts.deposit;
+  await completed.save();
+  await Payment.create({
+    kind: 'deposit_refund',
+    bookingId: completed._id,
+    userId: completed.customerId,
+    vendorId: completed.vendorId,
+    amount: completed.amounts.deposit,
+    razorpayId: `rfnd_seed_${completed.bookingNo}`,
+    status: 'success',
+    note: 'Seed data',
+  });
+  await queuePayout(completed);
+
   const disputed = bookings.find((b) => b.status === 'disputed');
+  disputed.damageClaim = {
+    amount: rupees(800),
+    photos,
+    note: 'Minor floral frame damage on one chair',
+    status: 'disputed',
+    raisedAt: addDays(now, -2),
+    respondBy: now,
+    respondedAt: addDays(now, -1),
+  };
+  await disputed.save();
   await Dispute.create({
     bookingId: disputed._id,
     raisedBy: ramesh._id,
@@ -415,7 +564,70 @@ async function seed() {
     responses: [{ by: ramesh._id, role: 'vendor', message: 'Minor floral frame damage on one chair', files: [] }],
   });
 
-  console.log(`\nSeed complete. Password for every account: ${DEMO_PASSWORD} (phone OTP also works)`);
+  await Review.create({
+    bookingId: completed._id,
+    customerId: completed.customerId,
+    vendorId: completed.vendorId,
+    listingIds: completed.items.map((i) => i.listingId),
+    rating: 5,
+    text: 'Chairs were spotless and delivered on time.',
+  });
+
+  await Coupon.create([
+    {
+      code: 'XMAS10',
+      description: '10% off up to Rs 500 this Christmas',
+      type: 'percent',
+      value: 10,
+      maxDiscount: rupees(500),
+      usageLimit: 100,
+    },
+    {
+      code: 'WELCOME200',
+      description: 'Rs 200 off your first rental',
+      type: 'flat',
+      value: rupees(200),
+      minOrder: rupees(1000),
+    },
+  ]);
+
+  const organisation = await Organisation.create({
+    ownerId: rohit._id,
+    name: 'JKLU Fest Committee',
+    type: 'college',
+    gstin: '08ABCDE1234F1Z5',
+    billingAddress: 'JK Lakshmipat University, Mahapura, Jaipur',
+    billingEmail: 'fest@jklu.edu.in',
+  });
+  rohit.organisationId = organisation._id;
+  await rohit.save();
+
+  const requirement = await Requirement.create({
+    postedBy: rohit._id,
+    organisationId: organisation._id,
+    eventType: 'College fest stage and sound',
+    eventDate: toDay(addDays(now, 21)),
+    endDate: toDay(addDays(now, 22)),
+    guests: 800,
+    budgetMin: rupees(40000),
+    budgetMax: rupees(80000),
+    details: '40 PAR lights, a 4000W sound system and a stage backdrop for two days.',
+    address: 'JKLU Campus, Mahapura',
+    location: point(75.6497, 26.8361),
+    expiresAt: addDays(now, 14),
+  });
+  await Quote.create({
+    requirementId: requirement._id,
+    vendorId: pinkcity._id,
+    rounds: [
+      { by: 'vendor', amount: rupees(72000), message: 'Lights, sound, operator and setup for both days' },
+      { by: 'customer', amount: rupees(60000), message: 'Student budget, can you do 60k?' },
+      { by: 'vendor', amount: rupees(65000), message: '65k is our best price with the operator' },
+    ],
+    status: 'countered',
+  });
+
+  console.log(`\nSeed complete. Password for every account: ${DEMO_PASSWORD}`);
   const accounts = [
     ['Admin', admin, 'Ops team'],
     ['Vendor', ramesh, 'Royal Decorators Jaipur'],
@@ -428,7 +640,10 @@ async function seed() {
   for (const [role, user, note] of accounts) {
     console.log(`  ${role.padEnd(9)} ${user.email.padEnd(24)} ${user.phone}  (${note})`);
   }
-  console.log(`${categories.length} categories, ${listings.length} listings, ${bookings.length} bookings in ${mongoose.connection.name} (${env.NODE_ENV})`);
+  console.log(
+    `${categories.length} categories, ${listings.length} listings, ${bookings.length} bookings in ${mongoose.connection.name} (${env.NODE_ENV})`,
+  );
+  console.log('Coupons: XMAS10, WELCOME200. Rohit has an organisation and an open quote negotiation with PinkCity.');
 }
 
 try {

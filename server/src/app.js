@@ -3,37 +3,45 @@ import cors from 'cors';
 import helmet from 'helmet';
 import cookieParser from 'cookie-parser';
 import morgan from 'morgan';
-import rateLimit from 'express-rate-limit';
+import mongoSanitize from 'express-mongo-sanitize';
+import swaggerUi from 'swagger-ui-express';
 
 import { env } from './config/env.js';
-import routes from './routes/index.js';
+import routes, { health } from './routes/index.js';
 import authRoutes from './routes/authRoutes.js';
-import { ApiError } from './utils/ApiError.js';
+import { webhookHandler } from './routes/paymentRoutes.js';
+import { apiLimiter } from './middlewares/rateLimit.js';
 import { notFound, errorHandler } from './middlewares/errorHandler.js';
+import { buildOpenApi } from './docs/openapi.js';
+import { startNotifications } from './services/notify.js';
 
 const app = express();
 
 app.set('trust proxy', 1);
-app.use(helmet());
-app.use(cors({ origin: env.CLIENT_URL, credentials: true }));
-app.use(express.json({ limit: '1mb' }));
-app.use(cookieParser());
-if (env.NODE_ENV === 'development') app.use(morgan('dev'));
 
-app.use(
-  '/api',
-  rateLimit({
-    windowMs: 60 * 1000,
-    limit: 100,
-    skip: () => env.NODE_ENV === 'test',
-    handler: (req, res, next) => next(new ApiError(429, 'RATE_LIMITED', 'Too many requests, please slow down')),
-  }),
+let openApi = null;
+const getOpenApi = () => (openApi ??= buildOpenApi(app));
+app.get('/api-docs.json', (req, res) => res.json(getOpenApi()));
+app.use('/api-docs', helmet({ contentSecurityPolicy: false }), swaggerUi.serve, (req, res, next) =>
+  swaggerUi.setup(getOpenApi(), { customSiteTitle: 'Utsav Rent API' })(req, res, next),
 );
 
+app.use(helmet({ crossOriginResourcePolicy: { policy: 'cross-origin' } }));
+app.use(cors({ origin: env.CLIENT_URL, credentials: true }));
+app.post('/api/v1/payments/webhook', express.raw({ type: '*/*', limit: '1mb' }), webhookHandler);
+app.use(express.json({ limit: '1mb' }));
+app.use(cookieParser());
+app.use(mongoSanitize());
+if (env.NODE_ENV === 'development') app.use(morgan('dev'));
+
+app.get('/health', health);
+app.use('/api', apiLimiter);
 app.use('/api/v1', routes);
 app.use('/api/auth', authRoutes);
 
 app.use(notFound);
 app.use(errorHandler);
+
+startNotifications();
 
 export default app;
