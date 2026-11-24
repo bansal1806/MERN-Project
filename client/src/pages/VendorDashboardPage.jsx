@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import {
   Plus,
@@ -9,15 +9,16 @@ import {
   FileText,
   IndianRupee,
   Package,
-  AlertTriangle,
   Send,
   ShieldCheck,
 } from 'lucide-react';
+import { apiFetch } from '../services/api';
+import { useAuth } from '../context/AuthContext';
 
 export default function VendorDashboardPage({ bookings = [], setBookings }) {
-  const [activeTab, setActiveTab] = useState('orders'); // 'orders' | 'listings' | 'calendar' | 'quotes' | 'earnings'
+  const { user } = useAuth();
+  const [activeTab, setActiveTab] = useState('orders');
 
-  // 1. Listings State
   const [myItems, setMyItems] = useState([
     { id: 'v1', title: 'Traditional Marigold & Rose Backdrop Set', category: 'Backdrops & Mandaps', type: 'rental', price: 2500, deposit: 1500, stock: 3, status: 'active' },
     { id: 'v2', title: 'Royal Velvet Maharaja Chairs (Pair)', category: 'Tents & Seating', type: 'rental', price: 1800, deposit: 1000, stock: 5, status: 'active' },
@@ -34,29 +35,93 @@ export default function VendorDashboardPage({ bookings = [], setBookings }) {
     setupFee: 500,
   });
 
-  // 2. Availability Blocks State
   const [blockedDates, setBlockedDates] = useState([
     { id: 'blk_1', listingTitle: 'Traditional Marigold & Rose Backdrop Set', date: '2026-12-31', reason: 'Offline wedding booking' },
   ]);
   const [blockForm, setBlockForm] = useState({ listingTitle: 'Traditional Marigold & Rose Backdrop Set', date: '', reason: '' });
 
-  // 3. Open Customer Requirements State
   const [openLeads, setOpenLeads] = useState([
     { id: 'lead_1', eventType: 'Housing Society Lohri Celebration', date: '2027-01-13', guests: 150, budget: '₹12,000', area: 'Malviya Nagar', quotedAmount: '', sent: false },
     { id: 'lead_2', eventType: 'Birthday Backdrop & Balloon Arch', date: '2026-12-29', guests: 40, budget: '₹4,500', area: 'C-Scheme', quotedAmount: '', sent: false },
   ]);
 
-  // 4. Handover Modal State
-  const [handoverModal, setHandoverModal] = useState(null); // { bookingId, stage: 'deliver' | 'return' }
+  const [handoverModal, setHandoverModal] = useState(null);
   const [returnCondition, setReturnCondition] = useState('good');
   const [damageClaim, setDamageClaim] = useState('');
   const [photoCount, setPhotoCount] = useState(3);
 
-  const handleAddListing = (e) => {
+  useEffect(() => {
+    const loadVendorData = async () => {
+      try {
+        const [listingsRes, ordersRes] = await Promise.allSettled([
+          apiFetch('/listings/vendor/me'),
+          apiFetch('/bookings/vendor'),
+        ]);
+
+        if (listingsRes.status === 'fulfilled') {
+          const rawListings = Array.isArray(listingsRes.value) ? listingsRes.value : listingsRes.value.listings || [];
+          if (rawListings.length > 0) {
+            setMyItems(
+              rawListings.map((it) => ({
+                ...it,
+                id: it._id || it.id,
+                price: it.pricePerDay ?? it.price,
+                deposit: it.depositPerUnit ?? it.deposit ?? 0,
+                stock: it.quantity ?? it.stock ?? 1,
+              }))
+            );
+          }
+        }
+
+        if (ordersRes.status === 'fulfilled' && setBookings) {
+          const rawOrders = Array.isArray(ordersRes.value) ? ordersRes.value : ordersRes.value.bookings || [];
+          if (rawOrders.length > 0) {
+            setBookings(
+              rawOrders.map((b) => ({
+                ...b,
+                id: b._id || b.id,
+                title: b.title || b.items?.map((i) => i.title).join(', ') || 'Rental Order',
+                dates: b.dates || (b.startDate && b.endDate ? `${b.startDate.slice(0, 10)} to ${b.endDate.slice(0, 10)}` : 'Scheduled'),
+                total: b.totalAmount ?? b.total ?? 0,
+              }))
+            );
+          }
+        }
+      } catch {
+        // Fallback to local state
+      }
+    };
+
+    loadVendorData();
+  }, [setBookings]);
+
+  const handleAddListing = async (e) => {
     e.preventDefault();
+    const payload = {
+      title: newItem.title,
+      category: newItem.category,
+      type: newItem.type,
+      pricePerDay: Number(newItem.price),
+      depositPerUnit: Number(newItem.deposit || 0),
+      quantity: Number(newItem.stock),
+      deliveryFee: Number(newItem.deliveryFee),
+      setupFee: Number(newItem.setupFee),
+    };
+
+    let savedId = `v_${Date.now()}`;
+    try {
+      const data = await apiFetch('/listings', {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      });
+      savedId = data.listing?._id || data._id || savedId;
+    } catch {
+      // Fallback to local state
+    }
+
     setMyItems([
       {
-        id: `v_${Date.now()}`,
+        id: savedId,
         title: newItem.title,
         category: newItem.category,
         type: newItem.type,
@@ -71,48 +136,87 @@ export default function VendorDashboardPage({ bookings = [], setBookings }) {
     setNewItem({ title: '', category: 'Backdrops & Mandaps', type: 'rental', price: '', deposit: '', stock: 2, deliveryFee: 300, setupFee: 500 });
   };
 
-  const toggleListingStatus = (id) => {
-    setMyItems(myItems.map((it) => (it.id === id ? { ...it, status: it.status === 'active' ? 'paused' : 'active' } : it)));
+  const toggleListingStatus = async (id) => {
+    const target = myItems.find((it) => it.id === id);
+    const nextStatus = target?.status === 'active' ? 'paused' : 'active';
+    try {
+      await apiFetch(`/listings/${id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ status: nextStatus }),
+      });
+    } catch {
+      // Fallback
+    }
+    setMyItems(myItems.map((it) => (it.id === id ? { ...it, status: nextStatus } : it)));
   };
 
-  const handleBlockDate = (e) => {
+  const handleBlockDate = async (e) => {
     e.preventDefault();
     if (!blockForm.date) return;
+    try {
+      await apiFetch('/vendors/availability', {
+        method: 'POST',
+        body: JSON.stringify(blockForm),
+      });
+    } catch {
+      // Fallback
+    }
     setBlockedDates([{ id: `blk_${Date.now()}`, ...blockForm }, ...blockedDates]);
     setBlockForm({ ...blockForm, date: '', reason: '' });
   };
 
-  const updateOrderStatus = (id, nextStatus) => {
+  const updateOrderStatus = async (id, nextStatus, extra = {}) => {
+    try {
+      await apiFetch(`/bookings/${id}/status`, {
+        method: 'PATCH',
+        body: JSON.stringify({ status: nextStatus, ...extra }),
+      });
+    } catch {
+      // Fallback
+    }
     if (!setBookings) return;
     setBookings(bookings.map((b) => (b.id === id ? { ...b, status: nextStatus } : b)));
   };
 
-  const submitHandover = (e) => {
+  const submitHandover = async (e) => {
     e.preventDefault();
-    if (!setBookings || !handoverModal) return;
+    if (!handoverModal) return;
     const nextStatus =
       handoverModal.stage === 'deliver'
         ? 'delivered'
         : returnCondition === 'damaged'
         ? 'disputed'
         : 'returned';
-    updateOrderStatus(handoverModal.bookingId, nextStatus);
+    await updateOrderStatus(handoverModal.bookingId, nextStatus, {
+      stage: handoverModal.stage,
+      returnCondition,
+      damageClaim: Number(damageClaim || 0),
+    });
     setHandoverModal(null);
     setReturnCondition('good');
     setDamageClaim('');
   };
 
-  const sendLeadQuote = (leadId) => {
-    setOpenLeads(openLeads.map((l) => (l.id === leadId && l.quotedAmount ? { ...l, sent: true } : l)));
+  const sendLeadQuote = async (leadId) => {
+    const lead = openLeads.find((l) => l.id === leadId);
+    if (!lead?.quotedAmount) return;
+    try {
+      await apiFetch(`/quotes/${leadId}/bid`, {
+        method: 'POST',
+        body: JSON.stringify({ amount: Number(lead.quotedAmount) }),
+      });
+    } catch {
+      // Fallback
+    }
+    setOpenLeads(openLeads.map((l) => (l.id === leadId ? { ...l, sent: true } : l)));
   };
 
   return (
     <div>
-      {/* Header Banner */}
       <div className="panel-box" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '1rem' }}>
         <div>
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-            <h1 style={{ fontSize: '1.35rem', fontWeight: '800' }}>Royal Decorators Jaipur</h1>
+            <h1 style={{ fontSize: '1.35rem', fontWeight: '800' }}>{user?.businessName || 'Royal Decorators Jaipur'}</h1>
             <span style={{ background: '#dcfce7', color: '#166534', padding: '0.2rem 0.6rem', borderRadius: '9999px', fontSize: '0.7rem', fontWeight: '700', display: 'inline-flex', alignItems: 'center', gap: '0.25rem' }}>
               <ShieldCheck size={13} /> KYC VERIFIED
             </span>
@@ -132,7 +236,6 @@ export default function VendorDashboardPage({ bookings = [], setBookings }) {
         </div>
       </div>
 
-      {/* Navigation Tabs */}
       <div style={{ display: 'flex', gap: '0.5rem', overflowX: 'auto', marginBottom: '1.25rem' }}>
         {[
           { id: 'orders', label: `Orders & Handovers (${bookings.length})`, icon: CheckCircle },
@@ -169,7 +272,6 @@ export default function VendorDashboardPage({ bookings = [], setBookings }) {
         })}
       </div>
 
-      {/* TAB 1: ORDERS & PHOTO HANDOVER PIPELINE */}
       {activeTab === 'orders' && (
         <div className="panel-box">
           <h2 style={{ fontSize: '1.1rem', fontWeight: '800', marginBottom: '0.75rem' }}>Order Pipeline & Photo Handover</h2>
@@ -190,7 +292,6 @@ export default function VendorDashboardPage({ bookings = [], setBookings }) {
                   </span>
                 </div>
 
-                {/* Vendor Big Mobile-First Action Buttons */}
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem' }}>
                   {st === 'pending_vendor' && (
                     <>
@@ -235,7 +336,6 @@ export default function VendorDashboardPage({ bookings = [], setBookings }) {
         </div>
       )}
 
-      {/* TAB 2: MY LISTINGS & ADD EDITOR */}
       {activeTab === 'listings' && (
         <div className="panel-box">
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem' }}>
@@ -292,7 +392,6 @@ export default function VendorDashboardPage({ bookings = [], setBookings }) {
         </div>
       )}
 
-      {/* TAB 3: STOCK AVAILABILITY CALENDAR (BLOCK DATES) */}
       {activeTab === 'calendar' && (
         <div className="panel-box">
           <h2 style={{ fontSize: '1.1rem', fontWeight: '800', marginBottom: '0.25rem' }}>Manual Availability & Date Blocker</h2>
@@ -336,7 +435,6 @@ export default function VendorDashboardPage({ bookings = [], setBookings }) {
         </div>
       )}
 
-      {/* TAB 4: OPEN CUSTOMER REQUIREMENTS */}
       {activeTab === 'quotes' && (
         <div className="panel-box">
           <h2 style={{ fontSize: '1.1rem', fontWeight: '800', marginBottom: '0.75rem' }}>Nearby Event Quote Requests (Jaipur)</h2>
@@ -368,7 +466,6 @@ export default function VendorDashboardPage({ bookings = [], setBookings }) {
         </div>
       )}
 
-      {/* TAB 5: EARNINGS & PAYOUTS */}
       {activeTab === 'earnings' && (
         <div>
           <div className="stats-grid">
@@ -418,7 +515,6 @@ export default function VendorDashboardPage({ bookings = [], setBookings }) {
         </div>
       )}
 
-      {/* HANDOVER PHOTO MODAL */}
       {handoverModal && (
         <div style={{ position: 'fixed', inset: 0, background: 'rgba(15,23,42,0.6)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '1rem', zIndex: 100 }}>
           <div className="panel-box" style={{ maxWidth: '440px', width: '100%', margin: 0 }}>

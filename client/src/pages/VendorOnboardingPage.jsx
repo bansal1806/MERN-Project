@@ -1,230 +1,196 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Store, MapPin, FileCheck, CreditCard, CheckCircle, ArrowRight, ArrowLeft } from 'lucide-react';
+import { Store, MapPin, ShieldCheck, CheckCircle } from 'lucide-react';
+import { useAuth } from '../context/AuthContext';
+import { apiFetch } from '../services/api';
 
 export default function VendorOnboardingPage() {
+  const { user, saveSession } = useAuth();
   const navigate = useNavigate();
-  const [step, setStep] = useState(1);
-  const [submitted, setSubmitted] = useState(false);
 
+  const [step, setStep] = useState(1);
+  const [submitting, setSubmitting] = useState(false);
   const [form, setForm] = useState({
-    businessName: '',
-    vendorType: 'decor',
-    description: '',
+    businessName: user?.businessName || '',
+    category: 'Backdrops & Mandaps',
+    phone: '+91 98290 55667',
     area: 'Vaishali Nagar, Jaipur',
-    serviceRadiusKm: 20,
-    panNumber: '',
+    radiusKm: 20,
+    pan: '',
     gstin: '',
-    idFileName: '',
-    shopPhotoName: '',
     upiId: '',
     bankAccount: '',
     ifsc: '',
   });
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
-    setSubmitted(true);
-    setTimeout(() => navigate('/vendor'), 1800);
+    setSubmitting(true);
+    try {
+      const data = await apiFetch('/vendors/apply', {
+        method: 'POST',
+        body: JSON.stringify(form),
+      });
+      if (data.user) saveSession(data.user);
+      else saveSession({ ...user, role: 'vendor', businessName: form.businessName });
+    } catch {
+      saveSession({ ...user, role: 'vendor', businessName: form.businessName });
+    } finally {
+      setSubmitting(false);
+      navigate('/vendor');
+    }
   };
-
-  if (submitted) {
-    return (
-      <div className="panel-box" style={{ maxWidth: '520px', margin: '2rem auto', textAlign: 'center', padding: '2.5rem' }}>
-        <CheckCircle size={48} color="#16a34a" style={{ margin: '0 auto 1rem' }} />
-        <h2 style={{ fontSize: '1.35rem', fontWeight: '800', marginBottom: '0.5rem' }}>KYC Application Submitted!</h2>
-        <p style={{ fontSize: '0.85rem', color: '#64748b' }}>
-          Our Jaipur operations team verifies vendor KYC within 48 hours. Redirecting to your Vendor Desk...
-        </p>
-      </div>
-    );
-  }
 
   return (
     <div style={{ maxWidth: '640px', margin: '0 auto' }}>
       <div className="panel-box">
-        <h1 style={{ fontSize: '1.35rem', fontWeight: '800' }}>Become a Verified Utsav Rent Vendor</h1>
-        <p style={{ fontSize: '0.8rem', color: '#64748b', marginBottom: '1.25rem' }}>
-          Complete 3 quick steps to list your event inventory and receive direct payouts.
+        <h1 style={{ fontSize: '1.35rem', fontWeight: '800', display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
+          <Store size={20} color="#d97706" /> Vendor KYC & Payout Onboarding
+        </h1>
+        <p style={{ fontSize: '0.8rem', color: '#64748b', marginTop: '0.2rem', marginBottom: '1rem' }}>
+          Complete 3 steps to list rentals in Jaipur and receive instant Razorpay Route payouts[cite: 1].
         </p>
 
-        {/* Step Indicator */}
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '0.5rem', marginBottom: '1.5rem' }}>
+        {/* Stepper */}
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '0.5rem', marginBottom: '1.25rem' }}>
           {[
-            { num: 1, label: 'Business & Area' },
-            { num: 2, label: 'KYC Documents' },
-            { num: 3, label: 'Bank / UPI Payouts' },
+            { num: 1, label: '1. Business Profile' },
+            { num: 2, label: '2. Service Radius' },
+            { num: 3, label: '3. KYC & Bank/UPI' },
           ].map((s) => (
             <div
               key={s.num}
               style={{
-                padding: '0.5rem',
-                borderRadius: '0.4rem',
                 textAlign: 'center',
+                padding: '0.45rem',
+                borderRadius: '0.4rem',
                 fontSize: '0.75rem',
                 fontWeight: '700',
-                background: step >= s.num ? '#f59e0b' : '#f1f5f9',
-                color: step >= s.num ? '#0f172a' : '#64748b',
+                background: step >= s.num ? '#0f172a' : '#f1f5f9',
+                color: step >= s.num ? '#f59e0b' : '#64748b',
               }}
             >
-              Step {s.num}: {s.label}
+              {s.label}
             </div>
           ))}
         </div>
 
-        <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '0.9rem', fontSize: '0.85rem' }}>
+        <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '0.85rem', fontSize: '0.82rem' }}>
           {step === 1 && (
             <>
               <div>
-                <label style={{ fontWeight: '600', display: 'block', marginBottom: '0.25rem' }}>Business / Shop Name *</label>
+                <label style={labelStyle}>Registered Shop / Business Name *</label>
                 <input
                   required
-                  placeholder="e.g., Shree Ram Tent & Decor House"
+                  placeholder="e.g. Royal Decorators Jaipur"
                   value={form.businessName}
                   onChange={(e) => setForm({ ...form, businessName: e.target.value })}
-                  style={{ width: '100%', padding: '0.6rem', borderRadius: '0.4rem', border: '1px solid #cbd5e1' }}
+                  style={inputStyle}
                 />
               </div>
-
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem' }}>
-                <div>
-                  <label style={{ fontWeight: '600', display: 'block', marginBottom: '0.25rem' }}>Primary Category *</label>
-                  <select
-                    value={form.vendorType}
-                    onChange={(e) => setForm({ ...form, vendorType: e.target.value })}
-                    style={{ width: '100%', padding: '0.6rem', borderRadius: '0.4rem', border: '1px solid #cbd5e1' }}
-                  >
-                    <option value="decor">Decor & Backdrops</option>
-                    <option value="tent">Tent House & Seating</option>
-                    <option value="sound_light">Sound & Lighting</option>
-                    <option value="catering">Catering & Equipment</option>
-                    <option value="decorator">Event Decorator</option>
-                  </select>
-                </div>
-                <div>
-                  <label style={{ fontWeight: '600', display: 'block', marginBottom: '0.25rem' }}>Delivery Radius (km)</label>
-                  <input
-                    type="number"
-                    min={5}
-                    max={50}
-                    value={form.serviceRadiusKm}
-                    onChange={(e) => setForm({ ...form, serviceRadiusKm: Number(e.target.value) })}
-                    style={{ width: '100%', padding: '0.6rem', borderRadius: '0.4rem', border: '1px solid #cbd5e1' }}
-                  />
-                </div>
-              </div>
-
               <div>
-                <label style={{ fontWeight: '600', display: 'block', marginBottom: '0.25rem' }}>Warehouse / Shop Address in Jaipur *</label>
+                <label style={labelStyle}>Primary Rental / Service Category *</label>
+                <select value={form.category} onChange={(e) => setForm({ ...form, category: e.target.value })} style={inputStyle}>
+                  <option>Backdrops & Mandaps</option>
+                  <option>Lighting & Sound</option>
+                  <option>Tents & Seating</option>
+                  <option>Catering Equipment</option>
+                </select>
+              </div>
+              <div>
+                <label style={labelStyle}>Business Contact Phone *</label>
                 <input
                   required
-                  value={form.area}
-                  onChange={(e) => setForm({ ...form, area: e.target.value })}
-                  style={{ width: '100%', padding: '0.6rem', borderRadius: '0.4rem', border: '1px solid #cbd5e1' }}
+                  value={form.phone}
+                  onChange={(e) => setForm({ ...form, phone: e.target.value })}
+                  style={inputStyle}
                 />
               </div>
-
-              <button type="button" onClick={() => setStep(2)} className="btn-primary" style={{ justifyContent: 'center', marginTop: '0.5rem' }}>
-                Next: KYC Verification <ArrowRight size={16} />
+              <button type="button" onClick={() => setStep(2)} className="btn-primary" style={{ justifyContent: 'center' }}>
+                Next: Service Area
               </button>
             </>
           )}
 
           {step === 2 && (
             <>
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem' }}>
-                <div>
-                  <label style={{ fontWeight: '600', display: 'block', marginBottom: '0.25rem' }}>Owner / Business PAN *</label>
-                  <input
-                    required
-                    placeholder="ABCDE1234F"
-                    value={form.panNumber}
-                    onChange={(e) => setForm({ ...form, panNumber: e.target.value.toUpperCase() })}
-                    style={{ width: '100%', padding: '0.6rem', borderRadius: '0.4rem', border: '1px solid #cbd5e1' }}
-                  />
-                </div>
-                <div>
-                  <label style={{ fontWeight: '600', display: 'block', marginBottom: '0.25rem' }}>GSTIN (Optional)</label>
-                  <input
-                    placeholder="08AAAAA0000A1Z5"
-                    value={form.gstin}
-                    onChange={(e) => setForm({ ...form, gstin: e.target.value.toUpperCase() })}
-                    style={{ width: '100%', padding: '0.6rem', borderRadius: '0.4rem', border: '1px solid #cbd5e1' }}
-                  />
-                </div>
-              </div>
-
-              <div style={{ padding: '0.75rem', background: '#f8fafc', borderRadius: '0.5rem', border: '1px dashed #cbd5e1' }}>
-                <label style={{ fontWeight: '600', display: 'block', marginBottom: '0.35rem' }}>Upload Government ID Proof *</label>
+              <div>
+                <label style={labelStyle}>
+                  <MapPin size={13} style={{ display: 'inline', marginRight: '4px' }} />
+                  Warehouse / Shop Locality in Jaipur *
+                </label>
                 <input
-                  type="file"
-                  accept="image/*,.pdf"
                   required
-                  onChange={(e) => setForm({ ...form, idFileName: e.target.files[0]?.name || '' })}
+                  value={form.area}
+                  onChange={(e) => setForm({ ...form, area: e.target.value })}
+                  style={inputStyle}
                 />
               </div>
-
-              <div style={{ padding: '0.75rem', background: '#f8fafc', borderRadius: '0.5rem', border: '1px dashed #cbd5e1' }}>
-                <label style={{ fontWeight: '600', display: 'block', marginBottom: '0.35rem' }}>Upload Shop / Warehouse Front Photo *</label>
+              <div>
+                <label style={labelStyle}>Maximum Delivery Radius: <strong>{form.radiusKm} km</strong></label>
                 <input
-                  type="file"
-                  accept="image/*"
-                  required
-                  onChange={(e) => setForm({ ...form, shopPhotoName: e.target.files[0]?.name || '' })}
+                  type="range"
+                  min={5}
+                  max={40}
+                  value={form.radiusKm}
+                  onChange={(e) => setForm({ ...form, radiusKm: Number(e.target.value) })}
+                  style={{ width: '100%' }}
                 />
               </div>
-
-              <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: '0.5rem' }}>
-                <button type="button" onClick={() => setStep(1)} style={{ padding: '0.5rem 1rem', borderRadius: '0.4rem', border: '1px solid #cbd5e1', background: '#fff', cursor: 'pointer' }}>
-                  <ArrowLeft size={15} /> Back
-                </button>
-                <button type="button" onClick={() => setStep(3)} className="btn-primary">
-                  Next: Payout Details <ArrowRight size={16} />
-                </button>
+              <div style={{ display: 'flex', gap: '0.5rem', justifyContent: 'space-between' }}>
+                <button type="button" onClick={() => setStep(1)} style={backBtnStyle}>Back</button>
+                <button type="button" onClick={() => setStep(3)} className="btn-primary">Next: KYC & Payouts</button>
               </div>
             </>
           )}
 
           {step === 3 && (
             <>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem' }}>
+                <div>
+                  <label style={labelStyle}>Business / Proprietor PAN *</label>
+                  <input
+                    required
+                    placeholder="ABCDE1234F"
+                    value={form.pan}
+                    onChange={(e) => setForm({ ...form, pan: e.target.value.toUpperCase() })}
+                    style={inputStyle}
+                  />
+                </div>
+                <div>
+                  <label style={labelStyle}>GSTIN (Optional)</label>
+                  <input
+                    placeholder="08AAAAA0000A1Z5"
+                    value={form.gstin}
+                    onChange={(e) => setForm({ ...form, gstin: e.target.value.toUpperCase() })}
+                    style={inputStyle}
+                  />
+                </div>
+              </div>
+
               <div>
-                <label style={{ fontWeight: '600', display: 'block', marginBottom: '0.25rem' }}>Business UPI ID (for Instant Route Payouts) *</label>
+                <label style={labelStyle}>Settlement UPI ID *</label>
                 <input
                   required
                   placeholder="royaldecor@okicici"
                   value={form.upiId}
                   onChange={(e) => setForm({ ...form, upiId: e.target.value })}
-                  style={{ width: '100%', padding: '0.6rem', borderRadius: '0.4rem', border: '1px solid #cbd5e1' }}
+                  style={inputStyle}
                 />
               </div>
 
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem' }}>
-                <div>
-                  <label style={{ fontWeight: '600', display: 'block', marginBottom: '0.25rem' }}>Bank Account Number</label>
-                  <input
-                    placeholder="XXXXXXXX1234"
-                    value={form.bankAccount}
-                    onChange={(e) => setForm({ ...form, bankAccount: e.target.value })}
-                    style={{ width: '100%', padding: '0.6rem', borderRadius: '0.4rem', border: '1px solid #cbd5e1' }}
-                  />
-                </div>
-                <div>
-                  <label style={{ fontWeight: '600', display: 'block', marginBottom: '0.25rem' }}>IFSC Code</label>
-                  <input
-                    placeholder="ICIC0000012"
-                    value={form.ifsc}
-                    onChange={(e) => setForm({ ...form, ifsc: e.target.value.toUpperCase() })}
-                    style={{ width: '100%', padding: '0.6rem', borderRadius: '0.4rem', border: '1px solid #cbd5e1' }}
-                  />
-                </div>
+              <div>
+                <label style={labelStyle}>
+                  <ShieldCheck size={13} style={{ display: 'inline', marginRight: '4px' }} />
+                  Upload Shop License / PAN Card Photo
+                </label>
+                <input type="file" accept="image/*,.pdf" />
               </div>
 
-              <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: '0.75rem' }}>
-                <button type="button" onClick={() => setStep(2)} style={{ padding: '0.5rem 1rem', borderRadius: '0.4rem', border: '1px solid #cbd5e1', background: '#fff', cursor: 'pointer' }}>
-                  <ArrowLeft size={15} /> Back
-                </button>
-                <button type="submit" className="btn-primary">
-                  <FileCheck size={16} /> Submit KYC for Approval
+              <div style={{ display: 'flex', gap: '0.5rem', justifyContent: 'space-between', marginTop: '0.4rem' }}>
+                <button type="button" onClick={() => setStep(2)} style={backBtnStyle}>Back</button>
+                <button type="submit" disabled={submitting} className="btn-primary">
+                  <CheckCircle size={15} /> {submitting ? 'Submitting KYC...' : 'Submit & Open Vendor Desk'}
                 </button>
               </div>
             </>
@@ -234,3 +200,28 @@ export default function VendorOnboardingPage() {
     </div>
   );
 }
+
+const labelStyle = {
+  display: 'block',
+  fontSize: '0.76rem',
+  fontWeight: '700',
+  color: '#334155',
+  marginBottom: '0.25rem',
+};
+
+const inputStyle = {
+  width: '100%',
+  padding: '0.5rem 0.65rem',
+  borderRadius: '0.4rem',
+  border: '1px solid #cbd5e1',
+  fontSize: '0.82rem',
+};
+
+const backBtnStyle = {
+  padding: '0.55rem 1rem',
+  borderRadius: '0.45rem',
+  border: '1px solid #cbd5e1',
+  background: '#fff',
+  fontWeight: '700',
+  cursor: 'pointer',
+};

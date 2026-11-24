@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   AlertTriangle,
   Package,
@@ -6,24 +6,22 @@ import {
   Settings,
   IndianRupee,
 } from 'lucide-react';
+import { apiFetch } from '../services/api';
 
 export default function AdminPage({ bookings = [], setBookings }) {
-  const [activeTab, setActiveTab] = useState('vendors'); // 'vendors' | 'listings' | 'disputes' | 'bookings' | 'settings'
+  const [activeTab, setActiveTab] = useState('vendors');
 
-  // 1. Vendor KYC Queue
   const [vendors, setVendors] = useState([
     { id: 'vnd_1', name: 'Shree Ram Tent House', area: 'Vaishali Nagar', type: 'Tent & Seating', pan: 'ABCDE1234F', gst: '08AAAAA0000A1Z5', status: 'Pending' },
     { id: 'vnd_2', name: 'PinkCity Lights & DJ', area: 'Malviya Nagar', type: 'Sound & Light', pan: 'FGHIJ5678K', gst: 'Unregistered', status: 'Approved' },
     { id: 'vnd_3', name: 'Jaipur Royal Caterers', area: 'C-Scheme', type: 'Catering', pan: 'KLMNO9012P', gst: '08BBBBB1111B2Z6', status: 'Pending' },
   ]);
 
-  // 2. Listing Moderation Queue
   const [pendingListings, setPendingListings] = useState([
     { id: 'pl_1', title: '16x12 ft LED Truss Stage Setup', vendor: 'PinkCity Lights & DJ', price: 7500, deposit: 4000, status: 'pending_review' },
     { id: 'pl_2', title: 'Brass Urli & Diya Entrance Decor Pack', vendor: 'Royal Decorators Jaipur', price: 1200, deposit: 600, status: 'pending_review' },
   ]);
 
-  // 3. Disputes & Deposit Split State
   const [disputes, setDisputes] = useState([
     {
       id: 'dsp_1',
@@ -38,7 +36,6 @@ export default function AdminPage({ bookings = [], setBookings }) {
     },
   ]);
 
-  // 4. Platform Settings & Coupons
   const [platformSettings, setPlatformSettings] = useState({
     rentalCommission: 12,
     serviceCommission: 8,
@@ -53,33 +50,135 @@ export default function AdminPage({ bookings = [], setBookings }) {
   const [newCoupon, setNewCoupon] = useState({ code: '', discount: '' });
   const [settingsSaved, setSettingsSaved] = useState(false);
 
-  const handleVendorStatus = (id, status) => {
+  useEffect(() => {
+    const loadAdminData = async () => {
+      const [vRes, lRes, dRes, bRes] = await Promise.allSettled([
+        apiFetch('/admin/vendors'),
+        apiFetch('/admin/listings'),
+        apiFetch('/admin/disputes'),
+        apiFetch('/admin/bookings'),
+      ]);
+
+      if (vRes.status === 'fulfilled') {
+        const list = Array.isArray(vRes.value) ? vRes.value : vRes.value.vendors || [];
+        if (list.length > 0) setVendors(list.map((v) => ({ ...v, id: v._id || v.id })));
+      }
+      if (lRes.status === 'fulfilled') {
+        const list = Array.isArray(lRes.value) ? lRes.value : lRes.value.listings || [];
+        if (list.length > 0) {
+          setPendingListings(
+            list.map((l) => ({
+              ...l,
+              id: l._id || l.id,
+              price: l.pricePerDay ?? l.price,
+              deposit: l.depositPerUnit ?? l.deposit,
+            }))
+          );
+        }
+      }
+      if (dRes.status === 'fulfilled') {
+        const list = Array.isArray(dRes.value) ? dRes.value : dRes.value.disputes || [];
+        if (list.length > 0) setDisputes(list.map((d) => ({ ...d, id: d._id || d.id })));
+      }
+      if (bRes.status === 'fulfilled' && setBookings) {
+        const list = Array.isArray(bRes.value) ? bRes.value : bRes.value.bookings || [];
+        if (list.length > 0) {
+          setBookings(
+            list.map((b) => ({
+              ...b,
+              id: b._id || b.id,
+              title: b.title || b.items?.map((i) => i.title).join(', ') || 'Rental Order',
+              total: b.totalAmount ?? b.total ?? 0,
+            }))
+          );
+        }
+      }
+    };
+
+    loadAdminData();
+  }, [setBookings]);
+
+  const handleVendorStatus = async (id, status) => {
+    try {
+      await apiFetch(`/admin/vendors/${id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ status }),
+      });
+    } catch {
+      // Fallback
+    }
     setVendors(vendors.map((v) => (v.id === id ? { ...v, status } : v)));
   };
 
-  const handleListingStatus = (id, status) => {
+  const handleListingStatus = async (id, status) => {
+    try {
+      await apiFetch(`/admin/listings/${id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ status }),
+      });
+    } catch {
+      // Fallback
+    }
     setPendingListings(pendingListings.map((l) => (l.id === id ? { ...l, status } : l)));
   };
 
-  const resolveDispute = (id) => {
+  const resolveDispute = async (id) => {
+    const target = disputes.find((d) => d.id === id);
+    try {
+      await apiFetch(`/admin/disputes/${id}/resolve`, {
+        method: 'POST',
+        body: JSON.stringify({
+          vendorShare: target?.vendorShare || 0,
+          customerRefund: (target?.depositHeld || 0) - (target?.vendorShare || 0),
+        }),
+      });
+    } catch {
+      // Fallback
+    }
     setDisputes(disputes.map((d) => (d.id === id ? { ...d, status: 'resolved' } : d)));
   };
 
-  const releasePayout = (bookingId) => {
+  const releasePayout = async (bookingId) => {
+    try {
+      await apiFetch(`/admin/bookings/${bookingId}/release-payout`, { method: 'POST' });
+    } catch {
+      // Fallback
+    }
     if (!setBookings) return;
     setBookings(bookings.map((b) => (b.id === bookingId ? { ...b, status: 'completed', payoutReleased: true } : b)));
   };
 
-  const handleAddCoupon = (e) => {
+  const handleSaveSettings = async () => {
+    try {
+      await apiFetch('/admin/settings', {
+        method: 'PATCH',
+        body: JSON.stringify(platformSettings),
+      });
+    } catch {
+      // Fallback
+    }
+    setSettingsSaved(true);
+    setTimeout(() => setSettingsSaved(false), 2000);
+  };
+
+  const handleAddCoupon = async (e) => {
     e.preventDefault();
     if (!newCoupon.code || !newCoupon.discount) return;
-    setCoupons([...coupons, { code: newCoupon.code.toUpperCase(), discount: newCoupon.discount, active: true }]);
+    const formatted = { code: newCoupon.code.toUpperCase(), discount: newCoupon.discount, active: true };
+    try {
+      await apiFetch('/admin/coupons', {
+        method: 'POST',
+        body: JSON.stringify(formatted),
+      });
+    } catch {
+      // Fallback
+    }
+    setCoupons([...coupons, formatted]);
     setNewCoupon({ code: '', discount: '' });
   };
 
   return (
     <div>
-      {/* Admin Header */}
       <div className="panel-box" style={{ background: '#0f172a', color: '#fff' }}>
         <h1 style={{ fontSize: '1.45rem', fontWeight: '800' }}>Admin Operations & Trust Center</h1>
         <p style={{ fontSize: '0.8rem', color: '#94a3b8', marginTop: '0.2rem' }}>
@@ -87,7 +186,6 @@ export default function AdminPage({ bookings = [], setBookings }) {
         </p>
       </div>
 
-      {/* Top Metrics */}
       <div className="stats-grid">
         <div className="panel-box" style={{ marginBottom: 0 }}>
           <p style={{ fontSize: '0.72rem', color: '#64748b', fontWeight: '700' }}>PILOT GMV (90 DAYS)</p>
@@ -105,7 +203,6 @@ export default function AdminPage({ bookings = [], setBookings }) {
         </div>
       </div>
 
-      {/* Admin Sub-Navigation */}
       <div style={{ display: 'flex', gap: '0.5rem', overflowX: 'auto', marginBottom: '1.25rem' }}>
         {[
           { id: 'vendors', label: 'Vendor KYC Queue', icon: Store },
@@ -142,7 +239,6 @@ export default function AdminPage({ bookings = [], setBookings }) {
         })}
       </div>
 
-      {/* TAB 1: VENDOR KYC APPROVALS */}
       {activeTab === 'vendors' && (
         <div className="panel-box">
           <h2 style={{ fontSize: '1.1rem', fontWeight: '800', marginBottom: '0.75rem' }}>Vendor KYC Applications</h2>
@@ -186,7 +282,6 @@ export default function AdminPage({ bookings = [], setBookings }) {
         </div>
       )}
 
-      {/* TAB 2: LISTING MODERATION */}
       {activeTab === 'listings' && (
         <div className="panel-box">
           <h2 style={{ fontSize: '1.1rem', fontWeight: '800', marginBottom: '0.75rem' }}>New Listing Photo & Price Review</h2>
@@ -230,12 +325,11 @@ export default function AdminPage({ bookings = [], setBookings }) {
         </div>
       )}
 
-      {/* TAB 3: DISPUTE RESOLUTION & DEPOSIT SPLIT */}
       {activeTab === 'disputes' && (
         <div className="panel-box">
           <h2 style={{ fontSize: '1.1rem', fontWeight: '800', marginBottom: '0.75rem' }}>Escrow Deposit Disputes</h2>
           {disputes.map((d) => (
-            <div key={d.id} style={{ border: '1px solid #e2e8f0', borderRadius: '0.6rem', padding: '1rem', background: '#f8fafc' }}>
+            <div key={d.id} style={{ border: '1px solid #e2e8f0', borderRadius: '0.6rem', padding: '1rem', background: '#f8fafc', marginBottom: '0.75rem' }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.5rem', marginBottom: '0.75rem' }}>
                 <div>
                   <span style={{ fontSize: '0.72rem', fontWeight: '700', background: '#fef3c7', color: '#92400e', padding: '0.15rem 0.5rem', borderRadius: '0.25rem' }}>
@@ -287,7 +381,6 @@ export default function AdminPage({ bookings = [], setBookings }) {
         </div>
       )}
 
-      {/* TAB 4: ALL BOOKINGS & MANUAL PAYOUT RELEASE */}
       {activeTab === 'bookings' && (
         <div className="panel-box">
           <h2 style={{ fontSize: '1.1rem', fontWeight: '800', marginBottom: '0.75rem' }}>All Platform Bookings & Escrow Releases</h2>
@@ -326,7 +419,6 @@ export default function AdminPage({ bookings = [], setBookings }) {
         </div>
       )}
 
-      {/* TAB 5: COMMISSION SETTINGS & PROMO COUPONS */}
       {activeTab === 'settings' && (
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: '1.5rem' }}>
           <div className="panel-box">
@@ -361,7 +453,7 @@ export default function AdminPage({ bookings = [], setBookings }) {
               </label>
               <button
                 type="button"
-                onClick={() => { setSettingsSaved(true); setTimeout(() => setSettingsSaved(false), 2000); }}
+                onClick={handleSaveSettings}
                 className="btn-primary"
                 style={{ justifyContent: 'center', marginTop: '0.4rem' }}
               >

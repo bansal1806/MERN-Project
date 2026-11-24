@@ -1,5 +1,6 @@
-import React, { useState } from 'react';
-import { CheckCircle, AlertTriangle, Star, MessageSquare, Camera, XCircle } from 'lucide-react';
+import React, { useState, useEffect } from 'react';
+import { CheckCircle, AlertTriangle, Star, Camera, XCircle } from 'lucide-react';
+import { apiFetch } from '../services/api';
 
 const STATUS_STEPS = [
   'awaiting_payment',
@@ -18,7 +19,36 @@ export default function BookingsPage({ bookings, setBookings }) {
   const [rating, setRating] = useState(5);
   const [reviewText, setReviewText] = useState('');
 
-  const confirmDelivery = (id) => {
+  useEffect(() => {
+    const fetchMyBookings = async () => {
+      try {
+        const data = await apiFetch('/bookings/my');
+        const list = Array.isArray(data) ? data : data.bookings || [];
+        if (list.length > 0) {
+          setBookings(
+            list.map((b) => ({
+              ...b,
+              id: b._id || b.id,
+              title: b.title || b.items?.map((i) => i.title).join(', ') || 'Event Rental Order',
+              dates: b.dates || (b.startDate && b.endDate ? `${b.startDate.slice(0, 10)} to ${b.endDate.slice(0, 10)}` : 'Upcoming'),
+              total: b.totalAmount ?? b.total ?? 0,
+            }))
+          );
+        }
+      } catch {
+        // Keep current bookings state if backend has none yet
+      }
+    };
+
+    fetchMyBookings();
+  }, [setBookings]);
+
+  const confirmDelivery = async (id) => {
+    try {
+      await apiFetch(`/bookings/${id}/confirm-delivery`, { method: 'PATCH' });
+    } catch {
+      // Fallback to optimistic UI update
+    }
     setBookings(
       bookings.map((b) =>
         b.id === id ? { ...b, status: 'delivered', customerConfirmed: true } : b
@@ -26,14 +56,27 @@ export default function BookingsPage({ bookings, setBookings }) {
     );
   };
 
-  const cancelBooking = (id) => {
+  const cancelBooking = async (id) => {
+    try {
+      await apiFetch(`/bookings/${id}/cancel`, { method: 'PATCH' });
+    } catch {
+      // Fallback to optimistic UI update
+    }
     setBookings(
       bookings.map((b) => (b.id === id ? { ...b, status: 'cancelled' } : b))
     );
   };
 
-  const handleDisputeSubmit = (e) => {
+  const handleDisputeSubmit = async (e) => {
     e.preventDefault();
+    try {
+      await apiFetch(`/bookings/${selectedBooking.id}/dispute`, {
+        method: 'POST',
+        body: JSON.stringify({ reason: disputeReason, note: disputeNote }),
+      });
+    } catch {
+      // Fallback to optimistic UI update
+    }
     setBookings(
       bookings.map((b) =>
         b.id === selectedBooking.id
@@ -45,8 +88,16 @@ export default function BookingsPage({ bookings, setBookings }) {
     setDisputeNote('');
   };
 
-  const handleReviewSubmit = (e) => {
+  const handleReviewSubmit = async (e) => {
     e.preventDefault();
+    try {
+      await apiFetch(`/bookings/${selectedBooking.id}/review`, {
+        method: 'POST',
+        body: JSON.stringify({ rating, comment: reviewText }),
+      });
+    } catch {
+      // Fallback to optimistic UI update
+    }
     setBookings(
       bookings.map((b) =>
         b.id === selectedBooking.id ? { ...b, reviewed: true, rating, reviewText } : b
@@ -95,7 +146,6 @@ export default function BookingsPage({ bookings, setBookings }) {
               </span>
             </div>
 
-            {/* 6-Stage Visual Timeline */}
             {normalizedStatus !== 'cancelled' && normalizedStatus !== 'disputed' && (
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(6, 1fr)', gap: '0.35rem', marginBottom: '1rem' }}>
                 {STATUS_STEPS.map((step, idx) => (
@@ -118,7 +168,6 @@ export default function BookingsPage({ bookings, setBookings }) {
               </div>
             )}
 
-            {/* Handover Photo Check-in Proof */}
             <div style={{ background: '#f8fafc', padding: '0.75rem', borderRadius: '0.5rem', border: '1px solid #e2e8f0', marginBottom: '1rem' }}>
               <p style={{ fontSize: '0.78rem', fontWeight: '700', display: 'flex', alignItems: 'center', gap: '0.35rem', marginBottom: '0.5rem' }}>
                 <Camera size={14} color="#d97706" /> Vendor Handover Photos
@@ -132,7 +181,6 @@ export default function BookingsPage({ bookings, setBookings }) {
               </div>
             </div>
 
-            {/* Action Buttons */}
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem' }}>
               {normalizedStatus === 'delivered' && !b.customerConfirmed && (
                 <button type="button" onClick={() => confirmDelivery(b.id)} className="btn-primary" style={{ fontSize: '0.78rem' }}>
@@ -175,7 +223,6 @@ export default function BookingsPage({ bookings, setBookings }) {
         );
       })}
 
-      {/* Dispute / Review Modal */}
       {activeModal && selectedBooking && (
         <div style={{ position: 'fixed', inset: 0, background: 'rgba(15,23,42,0.6)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '1rem', zIndex: 100 }}>
           <div className="panel-box" style={{ maxWidth: '450px', width: '100%', margin: 0 }}>

@@ -94,7 +94,10 @@ export default function App() {
                   {user.name} ({user.role})
                 </Link>
                 <button
-                  onClick={() => { logout(); navigate('/auth'); }}
+                  onClick={async () => {
+                    await logout();
+                    navigate('/auth');
+                  }}
                   className="cart-button"
                   title="Logout"
                   style={{ display: 'flex', alignItems: 'center', gap: '0.3rem', fontSize: '0.75rem', padding: '0.4rem 0.65rem' }}

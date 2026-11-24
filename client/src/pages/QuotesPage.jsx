@@ -1,64 +1,122 @@
-import React, { useState } from 'react';
-import { FileText, Send, Check, MessageSquare } from 'lucide-react';
+import React, { useState, useEffect } from 'react';
+import { FileText, Send, CheckCircle, RefreshCw } from 'lucide-react';
+import { apiFetch } from '../services/api';
 
 export default function QuotesPage() {
   const [requirements, setRequirements] = useState([
     {
       id: 'req_1',
-      eventType: 'College Fest Stage + Sound',
-      eventDate: '2026-12-28',
-      guests: 300,
-      budget: '₹15,000 - ₹20,000',
-      details: 'Need 40 PAR LED lights, 2 JBL bass tops, and 16x12 ft stage backdrop with GST invoice.',
-      quotes: [
-        { id: 'q_101', vendorName: 'PinkCity Sound & Lights', amount: 18500, rounds: 1, status: 'sent', message: 'Includes operator, cabling, and delivery to Malviya Nagar.' },
-        { id: 'q_102', vendorName: 'Jaipur Event Pro', amount: 17200, rounds: 1, status: 'sent', message: 'Complete setup 3 hours prior to event.' },
+      eventType: 'Mehendi & Sangeet Lawn Setup',
+      date: '2026-12-27',
+      guests: 120,
+      area: 'Vaishali Nagar, Jaipur',
+      budget: 18000,
+      notes: 'Need floral stage backdrop, 100 banquet chairs with gold covers, and warm fairy lights.',
+      status: 'open',
+      bids: [
+        { id: 'bid_1', vendor: 'Royal Decorators Jaipur', amount: 16500, note: 'Includes delivery, setup & next-day pickup', round: 1, accepted: false },
+        { id: 'bid_2', vendor: 'Shree Ram Tent House', amount: 17200, note: 'Includes waterproof side curtains free', round: 1, accepted: false },
       ],
     },
   ]);
 
-  const [form, setForm] = useState({ eventType: '', eventDate: '', guests: '', budget: '', details: '' });
-  const [counterPrice, setCounterPrice] = useState({});
+  const [form, setForm] = useState({
+    eventType: '',
+    date: '2026-12-28',
+    guests: 80,
+    area: 'Malviya Nagar, Jaipur',
+    budget: '',
+    notes: '',
+  });
+  const [counterValues, setCounterValues] = useState({});
 
-  const postRequirement = (e) => {
+  useEffect(() => {
+    const loadQuotes = async () => {
+      try {
+        const data = await apiFetch('/quotes');
+        const list = Array.isArray(data) ? data : data.quotes || [];
+        if (list.length > 0) {
+          setRequirements(list.map((q) => ({ ...q, id: q._id || q.id, bids: q.bids || [] })));
+        }
+      } catch {
+        // Keep initial example quote thread if none in DB yet
+      }
+    };
+
+    loadQuotes();
+  }, []);
+
+  const handleCreateRequirement = async (e) => {
     e.preventDefault();
-    setRequirements([
-      {
-        id: `req_${Date.now()}`,
-        ...form,
-        quotes: [],
-      },
-      ...requirements,
-    ]);
-    setForm({ eventType: '', eventDate: '', guests: '', budget: '', details: '' });
+    const payload = {
+      eventType: form.eventType,
+      date: form.date,
+      guests: Number(form.guests),
+      area: form.area,
+      budget: Number(form.budget),
+      notes: form.notes,
+    };
+
+    let createdId = `req_${Date.now()}`;
+    try {
+      const data = await apiFetch('/quotes', {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      });
+      createdId = data.quote?._id || data._id || createdId;
+    } catch {
+      // Fallback
+    }
+
+    setRequirements([{ id: createdId, ...payload, status: 'open', bids: [] }, ...requirements]);
+    setForm({ eventType: '', date: '2026-12-28', guests: 80, area: 'Malviya Nagar, Jaipur', budget: '', notes: '' });
   };
 
-  const handleCounter = (reqId, quoteId) => {
-    const newAmt = Number(counterPrice[quoteId]);
-    if (!newAmt) return;
+  const handleCounterOffer = async (reqId, bidId) => {
+    const counterAmt = Number(counterValues[bidId]);
+    if (!counterAmt) return;
+
+    try {
+      await apiFetch(`/quotes/${reqId}/counter`, {
+        method: 'POST',
+        body: JSON.stringify({ bidId, amount: counterAmt }),
+      });
+    } catch {
+      // Fallback
+    }
+
     setRequirements(
       requirements.map((req) =>
         req.id === reqId
           ? {
               ...req,
-              quotes: req.quotes.map((q) =>
-                q.id === quoteId
-                  ? { ...q, amount: newAmt, rounds: Math.min(3, q.rounds + 1), status: 'countered' }
-                  : q
+              bids: req.bids.map((b) =>
+                b.id === bidId ? { ...b, amount: counterAmt, round: Math.min(3, (b.round || 1) + 1), note: `Counter-offered ₹${counterAmt}` } : b
               ),
             }
           : req
       )
     );
+    setCounterValues({ ...counterValues, [bidId]: '' });
   };
 
-  const acceptQuote = (reqId, quoteId) => {
+  const handleAcceptBid = async (reqId, bidId) => {
+    try {
+      await apiFetch(`/quotes/${reqId}/accept`, {
+        method: 'POST',
+        body: JSON.stringify({ bidId }),
+      });
+    } catch {
+      // Fallback
+    }
+
     setRequirements(
       requirements.map((req) =>
         req.id === reqId
           ? {
               ...req,
-              quotes: req.quotes.map((q) => (q.id === quoteId ? { ...q, status: 'accepted' } : q)),
+              status: 'accepted',
+              bids: req.bids.map((b) => (b.id === bidId ? { ...b, accepted: true } : b)),
             }
           : req
       )
@@ -66,131 +124,145 @@ export default function QuotesPage() {
   };
 
   return (
-    <div style={{ maxWidth: '950px', margin: '0 auto', display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: '1.5rem' }}>
-      {/* Left: Post Custom Requirement */}
-      <div className="panel-box" style={{ height: 'fit-content' }}>
-        <h2 style={{ fontSize: '1.15rem', fontWeight: '800', marginBottom: '0.25rem', display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
-          <FileText size={18} color="#d97706" /> Post Custom Requirement
-        </h2>
-        <p style={{ fontSize: '0.78rem', color: '#64748b', marginBottom: '1rem' }}>
-          Need catering, tents, or bulk organiser gear? Receive quotes from verified Jaipur vendors.
+    <div style={{ maxWidth: '960px', margin: '0 auto', display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
+      <div className="panel-box" style={{ marginBottom: 0 }}>
+        <h1 style={{ fontSize: '1.35rem', fontWeight: '800', display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
+          <FileText size={20} color="#d97706" /> Custom Event Quotes & Bulk Packages
+        </h1>
+        <p style={{ fontSize: '0.8rem', color: '#64748b', marginTop: '0.2rem' }}>
+          Post catering, tenting, or multi-item event requirements and negotiate quotes with verified Jaipur vendors (up to 3 rounds).
         </p>
-
-        <form onSubmit={postRequirement} style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem', fontSize: '0.82rem' }}>
-          <input
-            required
-            placeholder="Event Type (e.g., Diwali Home Setup, College Fest)"
-            value={form.eventType}
-            onChange={(e) => setForm({ ...form, eventType: e.target.value })}
-            style={{ padding: '0.55rem', borderRadius: '0.4rem', border: '1px solid #cbd5e1' }}
-          />
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.5rem' }}>
-            <input
-              required
-              type="date"
-              value={form.eventDate}
-              onChange={(e) => setForm({ ...form, eventDate: e.target.value })}
-              style={{ padding: '0.55rem', borderRadius: '0.4rem', border: '1px solid #cbd5e1' }}
-            />
-            <input
-              required
-              type="number"
-              placeholder="Guests (e.g., 100)"
-              value={form.guests}
-              onChange={(e) => setForm({ ...form, guests: e.target.value })}
-              style={{ padding: '0.55rem', borderRadius: '0.4rem', border: '1px solid #cbd5e1' }}
-            />
-          </div>
-          <input
-            required
-            placeholder="Target Budget (e.g., ₹10,000 - ₹15,000)"
-            value={form.budget}
-            onChange={(e) => setForm({ ...form, budget: e.target.value })}
-            style={{ padding: '0.55rem', borderRadius: '0.4rem', border: '1px solid #cbd5e1' }}
-          />
-          <textarea
-            required
-            rows={3}
-            placeholder="Describe items, venue area in Jaipur, GST invoice need..."
-            value={form.details}
-            onChange={(e) => setForm({ ...form, details: e.target.value })}
-            style={{ padding: '0.55rem', borderRadius: '0.4rem', border: '1px solid #cbd5e1' }}
-          />
-          <button type="submit" className="btn-primary" style={{ justifyContent: 'center' }}>
-            <Send size={15} /> Broadcast Requirement
-          </button>
-        </form>
       </div>
 
-      {/* Right: Posted Requirements & Vendor Quotes */}
-      <div>
-        {requirements.map((req) => (
-          <div key={req.id} className="panel-box">
-            <div style={{ borderBottom: '1px solid #e2e8f0', paddingBottom: '0.65rem', marginBottom: '0.85rem' }}>
-              <span style={{ fontSize: '0.7rem', fontWeight: '700', color: '#d97706', textTransform: 'uppercase' }}>
-                {req.eventDate} • {req.guests} Guests • Budget: {req.budget}
+      {/* Post New Requirement Form */}
+      <form onSubmit={handleCreateRequirement} className="panel-box" style={{ marginBottom: 0, display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '0.75rem', fontSize: '0.82rem' }}>
+        <input
+          required
+          placeholder="Event Title (e.g. College Fest Sound & Stage)"
+          value={form.eventType}
+          onChange={(e) => setForm({ ...form, eventType: e.target.value })}
+          style={inputStyle}
+        />
+        <input
+          required
+          type="date"
+          value={form.date}
+          onChange={(e) => setForm({ ...form, date: e.target.value })}
+          style={inputStyle}
+        />
+        <input
+          required
+          type="number"
+          placeholder="Guest Count"
+          value={form.guests}
+          onChange={(e) => setForm({ ...form, guests: e.target.value })}
+          style={inputStyle}
+        />
+        <input
+          required
+          placeholder="Venue Area in Jaipur"
+          value={form.area}
+          onChange={(e) => setForm({ ...form, area: e.target.value })}
+          style={inputStyle}
+        />
+        <input
+          required
+          type="number"
+          placeholder="Target Budget (₹)"
+          value={form.budget}
+          onChange={(e) => setForm({ ...form, budget: e.target.value })}
+          style={inputStyle}
+        />
+        <input
+          placeholder="Specific items, catering menu, or setup notes..."
+          value={form.notes}
+          onChange={(e) => setForm({ ...form, notes: e.target.value })}
+          style={inputStyle}
+        />
+        <button type="submit" className="btn-primary" style={{ justifyContent: 'center' }}>
+          <Send size={14} /> Broadcast Requirement
+        </button>
+      </form>
+
+      {/* Active Quote Threads */}
+      {requirements.map((req) => (
+        <div key={req.id} className="panel-box" style={{ marginBottom: 0 }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.5rem', borderBottom: '1px solid #e2e8f0', paddingBottom: '0.75rem', marginBottom: '0.85rem' }}>
+            <div>
+              <span style={{ fontSize: '0.72rem', fontWeight: '700', color: '#d97706' }}>
+                {req.area} • {req.date} • {req.guests} Guests
               </span>
-              <h3 style={{ fontSize: '1.05rem', fontWeight: '800', marginTop: '0.2rem' }}>{req.eventType}</h3>
-              <p style={{ fontSize: '0.8rem', color: '#475569', marginTop: '0.25rem' }}>{req.details}</p>
+              <h3 style={{ fontSize: '1.05rem', fontWeight: '800' }}>{req.eventType}</h3>
+              <p style={{ fontSize: '0.8rem', color: '#475569', marginTop: '0.2rem' }}>{req.notes}</p>
             </div>
-
-            <h4 style={{ fontSize: '0.85rem', fontWeight: '700', marginBottom: '0.6rem' }}>
-              Vendor Quotes ({req.quotes.length})
-            </h4>
-
-            {req.quotes.length === 0 ? (
-              <p style={{ fontSize: '0.78rem', color: '#64748b' }}>Awaiting quotes from nearby vendors...</p>
-            ) : (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
-                {req.quotes.map((q) => (
-                  <div key={q.id} style={{ padding: '0.75rem', background: '#f8fafc', borderRadius: '0.5rem', border: '1px solid #e2e8f0', fontSize: '0.8rem' }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', fontWeight: '700' }}>
-                      <span>{q.vendorName}</span>
-                      <span style={{ fontSize: '0.95rem', color: '#0f172a' }}>₹{q.amount}</span>
-                    </div>
-                    <p style={{ color: '#475569', margin: '0.3rem 0 0.6rem' }}>{q.message}</p>
-
-                    {q.status === 'accepted' ? (
-                      <span style={{ color: '#166534', fontWeight: '700', display: 'inline-flex', alignItems: 'center', gap: '0.25rem' }}>
-                        <Check size={14} /> Quote Accepted (Booking Created)
-                      </span>
-                    ) : (
-                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.4rem', alignItems: 'center' }}>
-                        {q.rounds < 3 && (
-                          <>
-                            <input
-                              type="number"
-                              placeholder="Counter ₹"
-                              value={counterPrice[q.id] || ''}
-                              onChange={(e) => setCounterPrice({ ...counterPrice, [q.id]: e.target.value })}
-                              style={{ width: '95px', padding: '0.35rem', borderRadius: '0.35rem', border: '1px solid #cbd5e1', fontSize: '0.75rem' }}
-                            />
-                            <button
-                              type="button"
-                              onClick={() => handleCounter(req.id, q.id)}
-                              style={{ background: '#fff', border: '1px solid #cbd5e1', padding: '0.35rem 0.65rem', borderRadius: '0.35rem', fontSize: '0.75rem', fontWeight: '600', cursor: 'pointer' }}
-                            >
-                              Counter ({q.rounds}/3)
-                            </button>
-                          </>
-                        )}
-                        <button
-                          type="button"
-                          onClick={() => acceptQuote(req.id, q.id)}
-                          className="btn-primary"
-                          style={{ padding: '0.35rem 0.75rem', fontSize: '0.75rem' }}
-                        >
-                          Accept Quote
-                        </button>
-                      </div>
-                    )}
-                  </div>
-                ))}
-              </div>
-            )}
+            <div style={{ textAlign: 'right' }}>
+              <span style={{ fontSize: '0.75rem', fontWeight: '700', background: '#fef3c7', color: '#92400e', padding: '0.25rem 0.6rem', borderRadius: '0.35rem' }}>
+                Target Budget: ₹{req.budget}
+              </span>
+            </div>
           </div>
-        ))}
-      </div>
+
+          {req.bids.length === 0 ? (
+            <p style={{ fontSize: '0.8rem', color: '#64748b' }}>Awaiting vendor quotes from nearby Jaipur partners...</p>
+          ) : (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.65rem' }}>
+              {req.bids.map((bid) => (
+                <div key={bid.id} style={{ background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: '0.5rem', padding: '0.8rem', display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.75rem', alignItems: 'center' }}>
+                  <div>
+                    <p style={{ fontWeight: '700', fontSize: '0.9rem' }}>
+                      {bid.vendor} — <span style={{ color: '#d97706' }}>₹{bid.amount}</span>{' '}
+                      <span style={{ fontSize: '0.7rem', color: '#64748b' }}>(Round {bid.round}/3)</span>
+                    </p>
+                    <p style={{ fontSize: '0.78rem', color: '#64748b' }}>{bid.note}</p>
+                  </div>
+
+                  {bid.accepted ? (
+                    <span style={{ color: '#16a34a', fontWeight: '700', fontSize: '0.8rem', display: 'flex', alignItems: 'center', gap: '0.3rem' }}>
+                      <CheckCircle size={15} /> Quote Accepted
+                    </span>
+                  ) : (
+                    <div style={{ display: 'flex', gap: '0.4rem', flexWrap: 'wrap' }}>
+                      {bid.round < 3 && (
+                        <>
+                          <input
+                            type="number"
+                            placeholder="Counter ₹"
+                            value={counterValues[bid.id] || ''}
+                            onChange={(e) => setCounterValues({ ...counterValues, [bid.id]: e.target.value })}
+                            style={{ width: '95px', padding: '0.35rem 0.5rem', borderRadius: '0.35rem', border: '1px solid #cbd5e1', fontSize: '0.78rem' }}
+                          />
+                          <button
+                            type="button"
+                            onClick={() => handleCounterOffer(req.id, bid.id)}
+                            style={{ background: '#fff', border: '1px solid #cbd5e1', padding: '0.35rem 0.65rem', borderRadius: '0.35rem', fontSize: '0.75rem', fontWeight: '700', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '0.25rem' }}
+                          >
+                            <RefreshCw size={12} /> Counter
+                          </button>
+                        </>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => handleAcceptBid(req.id, bid.id)}
+                        className="btn-primary"
+                        style={{ padding: '0.35rem 0.75rem', fontSize: '0.75rem' }}
+                      >
+                        Accept Quote
+                      </button>
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      ))}
     </div>
   );
 }
+
+const inputStyle = {
+  padding: '0.5rem 0.65rem',
+  borderRadius: '0.4rem',
+  border: '1px solid #cbd5e1',
+  fontSize: '0.8rem',
+};

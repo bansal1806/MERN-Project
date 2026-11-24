@@ -3,7 +3,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import { User, Store, ShieldCheck, Lock, Mail, Building2, AlertCircle } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 
-const API_URL = 'http://localhost:5000/api/auth';
+const API_URL = `${import.meta.env.VITE_API_URL || 'http://localhost:5000/api/v1'}/auth`;
 
 export default function AuthPage() {
   const [searchParams] = useSearchParams();
@@ -32,6 +32,7 @@ export default function AuthPage() {
       const res = await fetch(endpoint, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
         body: JSON.stringify({ ...form, role }),
       });
 
@@ -46,23 +47,13 @@ export default function AuthPage() {
         role,
       };
 
-      saveSession(loggedInUser, data.token || '');
+      saveSession(loggedInUser);
 
       if (loggedInUser.role === 'vendor') navigate('/vendor');
       else if (loggedInUser.role === 'admin') navigate('/admin');
       else navigate('/');
     } catch (err) {
-      // Offline demo fallback so you can test all screens without the backend running
-      const demoUser = {
-        name: form.name || form.email.split('@')[0],
-        email: form.email,
-        businessName: form.businessName || 'Royal Decorators Jaipur',
-        role,
-      };
-      saveSession(demoUser, 'demo_frontend_token');
-      if (role === 'vendor') navigate('/vendor');
-      else if (role === 'admin') navigate('/admin');
-      else navigate('/');
+      setError(err.message);
     } finally {
       setLoading(false);
     }

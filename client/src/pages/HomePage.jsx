@@ -1,6 +1,7 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
+import { apiFetch } from '../services/api';
 import { Search, Calendar, ArrowRight, MapPin, ShoppingCart, Check } from 'lucide-react';
 
 const CATEGORIES = [
@@ -10,8 +11,7 @@ const CATEGORIES = [
   { id: 'cat_4', name: 'Catering Equipment', icon: '🍲' },
 ];
 
-const LISTINGS = [
-  // Backdrops & Mandaps (3)
+const FALLBACK_LISTINGS = [
   {
     id: 'lst_101',
     title: 'Traditional Marigold & Rose Backdrop Set',
@@ -23,28 +23,6 @@ const LISTINGS = [
     description: 'Grand marigold and rose floral backdrop ideal for Mehendi & Sangeet functions.',
   },
   {
-    id: 'lst_102',
-    title: 'Royal Carved Wooden Wedding Mandap',
-    category: 'Backdrops & Mandaps',
-    pricePerDay: 8500,
-    depositPerUnit: 5000,
-    distanceKm: 4.5,
-    image: 'https://images.unsplash.com/photo-1511795409834-ef04bbd61622?auto=format&fit=crop&w=600&q=80',
-    description: 'Four-pillar traditional mandap setup with silk drapes and brass hanging bells.',
-  },
-  {
-    id: 'lst_103',
-    title: 'Pastel Drape & Fairy Light Photo Booth',
-    category: 'Backdrops & Mandaps',
-    pricePerDay: 1900,
-    depositPerUnit: 1000,
-    distanceKm: 2.8,
-    image: 'https://images.unsplash.com/photo-1520854221256-17451cc331bf?auto=format&fit=crop&w=600&q=80',
-    description: '10x8 ft pastel chiffon backdrop with warm LED curtain lights for guest photos.',
-  },
-
-  // Lighting & Sound (3)
-  {
     id: 'lst_201',
     title: '40 PAR LED RGB Stage Lights Package',
     category: 'Lighting & Sound',
@@ -54,28 +32,6 @@ const LISTINGS = [
     image: 'https://images.unsplash.com/photo-1516450360452-9312f5e86fc7?auto=format&fit=crop&w=600&q=80',
     description: 'High intensity PAR lights with DMX controller and cables for stage setup.',
   },
-  {
-    id: 'lst_202',
-    title: 'JBL Dual Top & Bass DJ Sound System',
-    category: 'Lighting & Sound',
-    pricePerDay: 6000,
-    depositPerUnit: 4000,
-    distanceKm: 6.0,
-    image: 'https://images.unsplash.com/photo-1470225620780-dba8ba36b745?auto=format&fit=crop&w=600&q=80',
-    description: 'Complete 4000W sound rig with wireless microphones and mixer for sangeet nights.',
-  },
-  {
-    id: 'lst_203',
-    title: 'Warm String Fairy Lights Bundle (500m)',
-    category: 'Lighting & Sound',
-    pricePerDay: 1500,
-    depositPerUnit: 800,
-    distanceKm: 3.7,
-    image: 'https://images.unsplash.com/photo-1513885535751-8b9238bd345a?auto=format&fit=crop&w=600&q=80',
-    description: 'Weatherproof warm-white LED string lights for lawn trees, roofs, and entrances.',
-  },
-
-  // Tents & Seating (3)
   {
     id: 'lst_301',
     title: 'Royal Velvet Maharaja Chairs (Pair)',
@@ -87,28 +43,6 @@ const LISTINGS = [
     description: 'Handcrafted wooden frame with red velvet cushion for bride and groom seating.',
   },
   {
-    id: 'lst_302',
-    title: 'Waterproof German Hanger Canopy (30x40 ft)',
-    category: 'Tents & Seating',
-    pricePerDay: 9500,
-    depositPerUnit: 5000,
-    distanceKm: 7.4,
-    image: 'https://images.unsplash.com/photo-1464366400600-7168b8af9bc3?auto=format&fit=crop&w=600&q=80',
-    description: 'All-weather white event tent with side curtains and ceiling lining.',
-  },
-  {
-    id: 'lst_303',
-    title: 'Banquet Chairs with Gold Covers (Set of 50)',
-    category: 'Tents & Seating',
-    pricePerDay: 2500,
-    depositPerUnit: 1500,
-    distanceKm: 4.1,
-    image: 'https://images.unsplash.com/photo-1505236858219-8359eb29e329?auto=format&fit=crop&w=600&q=80',
-    description: 'Cushioned banquet seating with clean white covers and gold satin bows.',
-  },
-
-  // Catering Equipment (3)
-  {
     id: 'lst_401',
     title: 'Copper Chafing Dish Buffet Set (6 Units)',
     category: 'Catering Equipment',
@@ -118,37 +52,47 @@ const LISTINGS = [
     image: 'https://images.unsplash.com/photo-1555244162-803834f70033?auto=format&fit=crop&w=600&q=80',
     description: 'Hammered copper buffet warmers with fuel holders and serving ladles.',
   },
-  {
-    id: 'lst_402',
-    title: 'Live Chaat & Tandoor Counter Setup',
-    category: 'Catering Equipment',
-    pricePerDay: 3200,
-    depositPerUnit: 2000,
-    distanceKm: 5.5,
-    image: 'https://images.unsplash.com/photo-1555939594-58d7cb561ad1?auto=format&fit=crop&w=600&q=80',
-    description: 'Decorative wooden food stall counter with clay tandoor and serving trays.',
-  },
-  {
-    id: 'lst_403',
-    title: 'Insulated Beverage Dispenser & Glassware (100 Pax)',
-    category: 'Catering Equipment',
-    pricePerDay: 1600,
-    depositPerUnit: 1000,
-    distanceKm: 3.9,
-    image: 'https://images.unsplash.com/photo-1514362545857-3bc16c4c7d1b?auto=format&fit=crop&w=600&q=80',
-    description: 'Dual stainless steel juice/mocktail dispensers with 100 matching glasses.',
-  },
 ];
 
 export default function HomePage({ addToCart }) {
   const { user } = useAuth();
+  const [listings, setListings] = useState([]);
+  const [loading, setLoading] = useState(true);
   const [selectedCategory, setSelectedCategory] = useState('');
   const [searchTerm, setSearchTerm] = useState('');
   const [addedId, setAddedId] = useState(null);
 
-  const filteredListings = LISTINGS.filter((item) => {
+  useEffect(() => {
+    const loadListings = async () => {
+      setLoading(true);
+      try {
+        const data = await apiFetch('/listings');
+        const raw = Array.isArray(data) ? data : data.listings || [];
+        if (raw.length > 0) {
+          setListings(
+            raw.map((item) => ({
+              ...item,
+              id: item._id || item.id,
+              image: item.images?.[0] || item.image || FALLBACK_LISTINGS[0].image,
+              distanceKm: item.distanceKm ?? 3.5,
+            }))
+          );
+        } else {
+          setListings(FALLBACK_LISTINGS);
+        }
+      } catch {
+        setListings(FALLBACK_LISTINGS);
+      } finally {
+        setLoading(false);
+      }
+    };
+
+    loadListings();
+  }, []);
+
+  const filteredListings = listings.filter((item) => {
     const matchesCat = !selectedCategory || item.category === selectedCategory;
-    const matchesSearch = item.title.toLowerCase().includes(searchTerm.toLowerCase());
+    const matchesSearch = item.title?.toLowerCase().includes(searchTerm.toLowerCase());
     return matchesCat && matchesSearch;
   });
 
@@ -204,14 +148,14 @@ export default function HomePage({ addToCart }) {
               onClick={() => setSelectedCategory('')}
               style={{ background: 'none', border: 'none', color: '#d97706', fontWeight: '600', fontSize: '0.85rem', cursor: 'pointer' }}
             >
-              Show All ({LISTINGS.length})
+              Show All ({listings.length})
             </button>
           )}
         </div>
 
         <div className="category-grid">
           {CATEGORIES.map((cat) => {
-            const exactCount = LISTINGS.filter((l) => l.category === cat.name).length;
+            const exactCount = listings.filter((l) => l.category === cat.name).length;
             return (
               <button
                 key={cat.id}
@@ -244,64 +188,68 @@ export default function HomePage({ addToCart }) {
           </span>
         </div>
 
-        <div className="listings-grid">
-          {filteredListings.map((item) => (
-            <div key={item.id} className="product-card">
-              <div>
-                <Link to={`/listings/${item.id}`} style={{ textDecoration: 'none', color: 'inherit' }}>
-                  <div className="card-image-wrapper">
-                    <img src={item.image} alt={item.title} />
-                    <div className="price-tag">₹{item.pricePerDay} / day</div>
-                  </div>
-                </Link>
-
-                <div className="card-content">
-                  <p style={{ fontSize: '0.7rem', fontWeight: '700', color: '#d97706', textTransform: 'uppercase' }}>
-                    {item.category}
-                  </p>
+        {loading ? (
+          <p style={{ color: '#64748b', padding: '2rem 0' }}>Loading Jaipur catalog...</p>
+        ) : (
+          <div className="listings-grid">
+            {filteredListings.map((item) => (
+              <div key={item.id} className="product-card">
+                <div>
                   <Link to={`/listings/${item.id}`} style={{ textDecoration: 'none', color: 'inherit' }}>
-                    <h3>{item.title}</h3>
+                    <div className="card-image-wrapper">
+                      <img src={item.image} alt={item.title} />
+                      <div className="price-tag">₹{item.pricePerDay} / day</div>
+                    </div>
                   </Link>
-                  <p>{item.description}</p>
-                  <div
-                    style={{
-                      display: 'flex',
-                      justifyContent: 'space-between',
-                      fontSize: '0.75rem',
-                      marginTop: '0.75rem',
-                      paddingTop: '0.5rem',
-                      borderTop: '1px solid #f1f5f9',
-                    }}
-                  >
-                    <span>
-                      Deposit: <strong>₹{item.depositPerUnit}</strong>
-                    </span>
-                    <span style={{ color: '#64748b' }}>{item.distanceKm} km away</span>
+
+                  <div className="card-content">
+                    <p style={{ fontSize: '0.7rem', fontWeight: '700', color: '#d97706', textTransform: 'uppercase' }}>
+                      {item.category}
+                    </p>
+                    <Link to={`/listings/${item.id}`} style={{ textDecoration: 'none', color: 'inherit' }}>
+                      <h3>{item.title}</h3>
+                    </Link>
+                    <p>{item.description}</p>
+                    <div
+                      style={{
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        fontSize: '0.75rem',
+                        marginTop: '0.75rem',
+                        paddingTop: '0.5rem',
+                        borderTop: '1px solid #f1f5f9',
+                      }}
+                    >
+                      <span>
+                        Deposit: <strong>₹{item.depositPerUnit}</strong>
+                      </span>
+                      <span style={{ color: '#64748b' }}>{item.distanceKm} km away</span>
+                    </div>
                   </div>
                 </div>
-              </div>
 
-              <div className="card-footer">
-                <button
-                  type="button"
-                  onClick={() => handleAdd(item)}
-                  className="btn-primary"
-                  style={{ width: '100%' }}
-                >
-                  {addedId === item.id ? (
-                    <>
-                      <Check size={15} /> Added!
-                    </>
-                  ) : (
-                    <>
-                      <ShoppingCart size={15} /> Add to Cart
-                    </>
-                  )}
-                </button>
+                <div className="card-footer">
+                  <button
+                    type="button"
+                    onClick={() => handleAdd(item)}
+                    className="btn-primary"
+                    style={{ width: '100%' }}
+                  >
+                    {addedId === item.id ? (
+                      <>
+                        <Check size={15} /> Added!
+                      </>
+                    ) : (
+                      <>
+                        <ShoppingCart size={15} /> Add to Cart
+                      </>
+                    )}
+                  </button>
+                </div>
               </div>
-            </div>
-          ))}
-        </div>
+            ))}
+          </div>
+        )}
       </div>
     </div>
   );
