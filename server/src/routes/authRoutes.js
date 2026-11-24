@@ -1,23 +1,17 @@
 import { Router } from 'express';
-import rateLimit from 'express-rate-limit';
-import { env } from '../config/env.js';
-import { ApiError } from '../utils/ApiError.js';
+import { asyncHandler } from '../utils/asyncHandler.js';
+import { validate } from '../middlewares/validate.js';
+import { requireAuth } from '../middlewares/auth.js';
+import { loginLimiter, registerLimiter } from '../middlewares/rateLimit.js';
+import { loginSchema, registerSchema } from '../validators/authSchemas.js';
 import * as auth from '../controllers/authController.js';
 
 const router = Router();
 
-const authLimiter = rateLimit({
-  windowMs: 10 * 60 * 1000,
-  limit: 20,
-  skip: () => env.NODE_ENV === 'test',
-  handler: (req, res, next) => next(new ApiError(429, 'RATE_LIMITED', 'Too many attempts, try again later')),
-});
-
-router.post('/register', authLimiter, auth.register);
-router.post('/login', authLimiter, auth.login);
-router.post('/otp/send', authLimiter, auth.sendOtp);
-router.post('/otp/verify', authLimiter, auth.verifyOtp);
-router.post('/refresh', auth.refresh);
-router.post('/logout', auth.logout);
+router.post('/register', registerLimiter, validate({ body: registerSchema }), asyncHandler(auth.register));
+router.post('/login', loginLimiter, validate({ body: loginSchema }), asyncHandler(auth.login));
+router.post('/refresh', asyncHandler(auth.refresh));
+router.post('/logout', asyncHandler(auth.logout));
+router.get('/me', requireAuth, asyncHandler(auth.me));
 
 export default router;

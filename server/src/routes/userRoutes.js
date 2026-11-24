@@ -1,12 +1,15 @@
 import { Router } from 'express';
+import { asyncHandler } from '../utils/asyncHandler.js';
+import { validate } from '../middlewares/validate.js';
 import { requireAuth } from '../middlewares/auth.js';
+import { updateMeSchema } from '../validators/userSchemas.js';
 import * as users from '../controllers/userController.js';
 
 const router = Router();
 
 router.use(requireAuth);
 router.get('/me', users.getMe);
-router.patch('/me', users.updateMe);
-router.delete('/me', users.deleteMe);
+router.patch('/me', validate({ body: updateMeSchema }), asyncHandler(users.updateMe));
+router.delete('/me', asyncHandler(users.deleteMe));
 
 export default router;

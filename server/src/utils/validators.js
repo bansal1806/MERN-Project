@@ -2,6 +2,10 @@ import { z } from 'zod';
 
 export const objectId = z.string().regex(/^[a-f\d]{24}$/i, 'Invalid id');
 
+export const idParams = z.object({ id: objectId });
+
+export const emailSchema = z.string().trim().toLowerCase().pipe(z.email('Enter a valid email'));
+
 export const phoneSchema = z
   .string()
   .trim()
@@ -24,10 +28,6 @@ export const pagination = z.object({
   page: z.coerce.number().int().min(1).default(1),
   limit: z.coerce.number().int().min(1).max(50).default(20),
 });
-
-export function idParam(req, name = 'id') {
-  return objectId.parse(req.params[name]);
-}
 
 export function escapeRegex(text) {
   return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');

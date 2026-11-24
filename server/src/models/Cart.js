@@ -21,6 +21,8 @@ const cartSchema = new mongoose.Schema(
     },
     protection: { type: Boolean, default: true },
     eventAddressId: mongoose.Schema.Types.ObjectId,
+    couponCode: String,
+    useCredit: { type: Boolean, default: false },
   },
   schemaOptions(),
 );

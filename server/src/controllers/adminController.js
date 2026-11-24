@@ -1,101 +1,108 @@
-import { z } from 'zod';
-import { Booking, Dispute, Listing, User, Vendor, BOOKING_STATUSES, LISTING_STATUSES, VENDOR_STATUSES } from '../models/index.js';
-import { ApiError } from '../utils/ApiError.js';
+import { AuditLog, Booking, Coupon, Dispute, Listing, User, Vendor } from '../models/index.js';
+import { AppError } from '../utils/AppError.js';
 import { ok } from '../utils/respond.js';
-import { day, idParam, money, objectId, pagination } from '../utils/validators.js';
+import { escapeRegex } from '../utils/validators.js';
 import { resolveDispute as runResolve } from '../services/dispute.js';
-
-const vendorListSchema = pagination.extend({ status: z.enum(VENDOR_STATUSES).optional() });
-const listingListSchema = pagination.extend({ status: z.enum(LISTING_STATUSES).default('pending_review') });
-const bookingListSchema = pagination.extend({ status: z.enum(BOOKING_STATUSES).optional(), vendorId: objectId.optional() });
-const disputeListSchema = pagination.extend({ status: z.enum(['open', 'resolved']).default('open') });
-
-const vendorStatusSchema = z.object({
-  status: z.enum(['approved', 'rejected', 'suspended']),
-  reason: z.string().trim().max(300).optional(),
-});
-const listingStatusSchema = z.object({
-  status: z.enum(['active', 'rejected', 'paused']),
-  reason: z.string().trim().max(300).optional(),
-});
-const resolveSchema = z.object({ customerShare: money, vendorShare: money, note: z.string().trim().max(500).optional() });
-const summarySchema = z.object({ from: day.optional(), to: day.optional() });
+import { audit } from '../services/audit.js';
+import { bumpCatalog } from '../services/cache.js';
+import { currentSettings, resetSettings, updateSettings } from '../services/settingsService.js';
+import { revokeAllForUser } from '../services/tokens.js';
+import { timeseries, topCategories } from '../services/admin.js';
+import { notify } from '../services/notify.js';
 
 async function paged(model, filter, { page, limit }, build) {
   const [rows, total] = await Promise.all([
-    build(model.find(filter).sort({ createdAt: -1 }).skip((page - 1) * limit).limit(limit)),
+    build(
+      model
+        .find(filter)
+        .sort({ createdAt: -1 })
+        .skip((page - 1) * limit)
+        .limit(limit),
+    ),
     model.countDocuments(filter),
   ]);
   return { rows, meta: { page, limit, total } };
 }
 
 export async function listVendors(req, res) {
-  const params = vendorListSchema.parse(req.query);
-  const filter = params.status ? { status: params.status } : {};
-  const { rows, meta } = await paged(Vendor, filter, params, (q) => q.populate('userId', 'name phone'));
+  const filter = req.query.status ? { status: req.query.status } : {};
+  const { rows, meta } = await paged(Vendor, filter, req.query, (q) => q.populate('userId', 'name email phone'));
   ok(res, rows, { meta });
 }
 
 export async function setVendorStatus(req, res) {
-  const { status, reason } = vendorStatusSchema.parse(req.body);
-  const vendor = await Vendor.findById(idParam(req));
-  if (!vendor) throw new ApiError(404, 'VENDOR_NOT_FOUND', 'Vendor not found');
+  const { status, reason } = req.body;
+  const vendor = await Vendor.findById(req.params.id);
+  if (!vendor) throw new AppError(404, 'VENDOR_NOT_FOUND', 'Vendor not found');
   if (status === 'approved' && (!vendor.address || !vendor.location || !vendor.vendorType?.length)) {
-    throw new ApiError(409, 'VENDOR_INCOMPLETE', 'Vendor must add address, map location and vendor type before approval');
+    throw new AppError(
+      409,
+      'VENDOR_INCOMPLETE',
+      'Vendor must add address, map location and vendor type before approval',
+    );
   }
 
   vendor.status = status;
   vendor.statusReason = reason;
   await vendor.save();
 
-  if (status === 'approved') await User.updateOne({ _id: vendor.userId }, { $addToSet: { roles: 'vendor' } });
-  if (status === 'suspended') await Listing.updateMany({ vendorId: vendor._id, status: 'active' }, { status: 'paused' });
+  if (status === 'approved') await User.updateOne({ _id: vendor.userId, role: 'customer' }, { role: 'vendor' });
+  if (status === 'suspended')
+    await Listing.updateMany({ vendorId: vendor._id, status: 'active' }, { status: 'paused' });
+  await bumpCatalog();
+  await audit(req.user, `vendor.${status}`, 'vendor', vendor.id, { reason });
+  await notify(vendor.userId, {
+    type: 'vendor',
+    title: `Vendor application ${status}`,
+    body: reason ?? `Your vendor account is now ${status}.`,
+    link: '/vendor',
+  });
 
   ok(res, vendor);
 }
 
 export async function listListings(req, res) {
-  const params = listingListSchema.parse(req.query);
-  const { rows, meta } = await paged(Listing, { status: params.status }, params, (q) =>
+  const { rows, meta } = await paged(Listing, { status: req.query.status }, req.query, (q) =>
     q.populate('vendorId', 'businessName status').populate('categoryId', 'name'),
   );
   ok(res, rows, { meta });
 }
 
 export async function setListingStatus(req, res) {
-  const { status, reason } = listingStatusSchema.parse(req.body);
-  const listing = await Listing.findById(idParam(req)).populate('vendorId', 'status');
-  if (!listing) throw new ApiError(404, 'LISTING_NOT_FOUND', 'Listing not found');
+  const { status, reason } = req.body;
+  const listing = await Listing.findById(req.params.id).populate('vendorId', 'status');
+  if (!listing) throw new AppError(404, 'LISTING_NOT_FOUND', 'Listing not found');
   if (status === 'active' && listing.vendorId?.status !== 'approved') {
-    throw new ApiError(409, 'VENDOR_NOT_APPROVED', 'Approve the vendor before their listings');
+    throw new AppError(409, 'VENDOR_NOT_APPROVED', 'Approve the vendor before their listings');
   }
 
   listing.status = status;
   listing.statusReason = reason;
   if (status === 'active' && !listing.approvedAt) listing.approvedAt = new Date();
   await listing.save();
+  await bumpCatalog();
+  await audit(req.user, `listing.${status}`, 'listing', listing.id, { reason });
   ok(res, listing);
 }
 
 export async function listBookings(req, res) {
-  const params = bookingListSchema.parse(req.query);
   const filter = {};
-  if (params.status) filter.status = params.status;
-  if (params.vendorId) filter.vendorId = params.vendorId;
-  const { rows, meta } = await paged(Booking, filter, params, (q) =>
-    q.populate('customerId', 'name phone').populate('vendorId', 'businessName'),
+  if (req.query.status) filter.status = req.query.status;
+  if (req.query.vendorId) filter.vendorId = req.query.vendorId;
+  if (req.query.opsCheck === 'pending') Object.assign(filter, { 'opsCheck.required': true, 'opsCheck.doneAt': null });
+  const { rows, meta } = await paged(Booking, filter, req.query, (q) =>
+    q.populate('customerId', 'name email phone').populate('vendorId', 'businessName'),
   );
   ok(res, rows, { meta });
 }
 
 export async function listDisputes(req, res) {
-  const params = disputeListSchema.parse(req.query);
-  const { rows, meta } = await paged(Dispute, { status: params.status }, params, (q) =>
+  const { rows, meta } = await paged(Dispute, { status: req.query.status }, req.query, (q) =>
     q.populate({
       path: 'bookingId',
       select: 'bookingNo amounts.deposit amounts.total status startDate endDate customerId vendorId items handover',
       populate: [
-        { path: 'customerId', select: 'name phone' },
+        { path: 'customerId', select: 'name email phone' },
         { path: 'vendorId', select: 'businessName' },
       ],
     }),
@@ -104,19 +111,25 @@ export async function listDisputes(req, res) {
 }
 
 export async function resolveDispute(req, res) {
-  const data = resolveSchema.parse(req.body);
-  ok(res, await runResolve(req.user, idParam(req), data));
+  const result = await runResolve(req.user, req.params.id, req.body);
+  await audit(req.user, 'dispute.resolve', 'dispute', req.params.id, req.body);
+  ok(res, result);
 }
 
 export async function summary(req, res) {
-  const { from, to } = summarySchema.parse(req.query);
+  const { from, to } = req.query;
   const range = {};
   if (from || to) range.createdAt = { ...(from && { $gte: from }), ...(to && { $lte: to }) };
 
   const [byStatus, money, openDisputes, vendors] = await Promise.all([
     Booking.aggregate([{ $match: range }, { $group: { _id: '$status', count: { $sum: 1 } } }]),
     Booking.aggregate([
-      { $match: { ...range, status: { $in: ['confirmed', 'delivered', 'in_use', 'returned', 'disputed', 'completed'] } } },
+      {
+        $match: {
+          ...range,
+          status: { $in: ['confirmed', 'delivered', 'in_use', 'returned', 'disputed', 'completed'] },
+        },
+      },
       {
         $group: {
           _id: null,
@@ -142,4 +155,119 @@ export async function summary(req, res) {
     openDisputes,
     vendorsByStatus: Object.fromEntries(vendors.map((r) => [r._id, r.count])),
   });
+}
+
+export function getSettings(req, res) {
+  ok(res, currentSettings());
+}
+
+export async function patchSettings(req, res) {
+  const before = currentSettings();
+  const after = await updateSettings(req.user, req.body);
+  await audit(req.user, 'settings.update', 'settings', 'platform', { before, changes: req.body });
+  ok(res, after);
+}
+
+export async function restoreSettings(req, res) {
+  const after = await resetSettings(req.user);
+  await audit(req.user, 'settings.reset', 'settings', 'platform');
+  ok(res, after);
+}
+
+export async function listCoupons(req, res) {
+  const filter = req.query.active ? { isActive: req.query.active === 'true' } : {};
+  const { rows, meta } = await paged(Coupon, filter, req.query, (q) => q.select('-usedBy'));
+  ok(res, rows, { meta });
+}
+
+export async function createCoupon(req, res) {
+  const coupon = await Coupon.create(req.body);
+  await audit(req.user, 'coupon.create', 'coupon', coupon.id, req.body);
+  ok(res, coupon, { status: 201 });
+}
+
+export async function updateCoupon(req, res) {
+  const coupon = await Coupon.findByIdAndUpdate(req.params.id, req.body, {
+    returnDocument: 'after',
+    runValidators: true,
+  });
+  if (!coupon) throw new AppError(404, 'COUPON_NOT_FOUND', 'Coupon not found');
+  await audit(req.user, 'coupon.update', 'coupon', coupon.id, req.body);
+  ok(res, coupon);
+}
+
+export async function deactivateCoupon(req, res) {
+  const coupon = await Coupon.findByIdAndUpdate(req.params.id, { isActive: false }, { returnDocument: 'after' });
+  if (!coupon) throw new AppError(404, 'COUPON_NOT_FOUND', 'Coupon not found');
+  await audit(req.user, 'coupon.deactivate', 'coupon', coupon.id);
+  ok(res, coupon);
+}
+
+export async function listUsers(req, res) {
+  const filter = {};
+  if (req.query.role) filter.role = req.query.role;
+  if (req.query.blocked) filter.isBlocked = req.query.blocked === 'true';
+  if (req.query.q) {
+    const rx = new RegExp(escapeRegex(req.query.q), 'i');
+    filter.$or = [{ name: rx }, { email: rx }, { phone: rx }];
+  }
+  const { rows, meta } = await paged(User, filter, req.query, (q) =>
+    q.select('name email phone role isBlocked status creditBalance createdAt'),
+  );
+  ok(res, rows, { meta });
+}
+
+export async function setUserStatus(req, res) {
+  if (String(req.params.id) === req.user.id)
+    throw new AppError(409, 'CANNOT_BLOCK_SELF', 'You cannot block your own account');
+  const user = await User.findById(req.params.id);
+  if (!user) throw new AppError(404, 'USER_NOT_FOUND', 'User not found');
+  user.isBlocked = req.body.isBlocked;
+  await user.save();
+  if (user.isBlocked) await revokeAllForUser(user._id);
+  await audit(req.user, user.isBlocked ? 'user.block' : 'user.unblock', 'user', user.id, { reason: req.body.reason });
+  ok(res, user);
+}
+
+export async function setFeatured(req, res) {
+  const listing = await Listing.findById(req.params.id);
+  if (!listing) throw new AppError(404, 'LISTING_NOT_FOUND', 'Listing not found');
+  if (req.body.isFeatured && listing.status !== 'active') {
+    throw new AppError(409, 'LISTING_NOT_ACTIVE', 'Only live listings can be featured');
+  }
+  listing.isFeatured = req.body.isFeatured;
+  listing.featuredUntil = req.body.isFeatured ? req.body.featuredUntil : undefined;
+  await listing.save();
+  await bumpCatalog();
+  await audit(req.user, listing.isFeatured ? 'listing.feature' : 'listing.unfeature', 'listing', listing.id, req.body);
+  ok(res, listing);
+}
+
+export async function completeOpsCheck(req, res) {
+  const booking = await Booking.findById(req.params.id);
+  if (!booking) throw new AppError(404, 'BOOKING_NOT_FOUND', 'Booking not found');
+  if (!booking.opsCheck?.required)
+    throw new AppError(409, 'NO_OPS_CHECK', 'This booking does not need an operations check');
+  booking.opsCheck.doneAt = new Date();
+  booking.opsCheck.doneBy = req.user._id;
+  booking.opsCheck.note = req.body.note;
+  await booking.save();
+  await audit(req.user, 'booking.ops_check', 'booking', booking.id, req.body);
+  ok(res, booking);
+}
+
+export async function reportTimeseries(req, res) {
+  ok(res, await timeseries(req.query));
+}
+
+export async function reportTopCategories(req, res) {
+  ok(res, await topCategories(req.query));
+}
+
+export async function listAuditLogs(req, res) {
+  const filter = {};
+  if (req.query.action) filter.action = req.query.action;
+  if (req.query.targetType) filter.targetType = req.query.targetType;
+  const { rows, meta } = await paged(AuditLog, filter, req.query, (q) => q.populate('actorId', 'name email'));
+  ok(res, rows, { meta });
 }

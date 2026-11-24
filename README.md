@@ -1,0 +1,224 @@
+# Utsav Rent
+
+A marketplace where people in Jaipur rent festive and event decor and hire local event services from verified vendors. The platform holds payments and security deposits until the event is done, checks every handover with photos, and settles damage claims and disputes.
+
+Built with MongoDB, Express, React and Node.js for **CS1237**.
+
+| | Link |
+|---|---|
+| Live app | _add the Vercel URL after deploying_ |
+| Live API | _add the Render URL after deploying_ |
+| API docs | `<API URL>/api-docs` |
+| Health check | `<API URL>/health` |
+
+## Team
+
+| Member | Built |
+|---|---|
+| Shourya Bansal | Backend API: auth, catalogue, bookings, payments, uploads, real-time, admin, jobs, tests, CI |
+| Mahim | Frontend: React screens for customers, vendors and admins |
+| _Third member_ | _Fill in_ |
+
+## Demo logins
+
+Run `npm run seed` in `server/` first. Every account uses the password **`utsav123`**.
+
+| Role | Email | Notes |
+|---|---|---|
+| Admin | `admin@utsavrent.in` | Approvals, disputes, payouts, settings, coupons |
+| Vendor | `royal@utsavrent.in` | Royal Decorators Jaipur, 9 listings |
+| Vendor | `pinkcity@utsavrent.in` | PinkCity Lights & DJ, has a quote in negotiation |
+| Vendor (pending) | `shreeram@utsavrent.in` | Waiting for admin approval |
+| Customer | `priya@utsavrent.in` | Has delivered and disputed bookings |
+| Customer | `rohit@utsavrent.in` | College fest organiser with GST details |
+| Customer | `aarav@utsavrent.in` | Has a completed booking and a pending payout |
+
+Coupons in the seed data: `XMAS10` and `WELCOME200`.
+
+## Tech stack
+
+| Layer | Choice |
+|---|---|
+| Database | MongoDB Atlas, Mongoose (2dsphere geo search, transactions) |
+| API | Node.js 20, Express 4, Zod validation through a `validate()` middleware |
+| Auth | Email + password (bcrypt, cost 12), JWT access (15 min) and refresh (7 days) tokens in httpOnly cookies |
+| Security | Helmet, strict CORS, express-rate-limit, express-mongo-sanitize, ownership checks, audit log |
+| Payments | Razorpay test mode: orders, signature check, idempotent webhook, refunds; simulated payouts |
+| Files | Multer + Cloudinary; KYC stored privately with short-lived links |
+| Real-time | Socket.IO with cookie auth |
+| Jobs | node-cron |
+| Cache | Redis (Upstash) when `REDIS_URL` is set, in-memory otherwise |
+| Email | Nodemailer when SMTP is set |
+| Maps | OpenStreetMap Nominatim geocoding (cached) |
+| Docs and tests | Swagger UI, Jest + Supertest + mongodb-memory-server, ESLint + Prettier, GitHub Actions |
+| Frontend | React + Vite |
+
+## Advanced features
+
+| # | Feature | Why Utsav Rent needs it | How it is built | How to see it |
+|---|---|---|---|---|
+| 1 | **Razorpay payments** | Holding the payment and deposit until delivery is the main trust promise | Checkout creates one Razorpay order per cart. `POST /payments/verify` checks the HMAC-SHA256 signature. `POST /payments/webhook` checks the webhook signature on the raw body and stores each event ID, so a repeated event never pays twice. Refunds go through the Refunds API on cancellation, rejection, deposit return and dispute decisions. Every money movement is recorded in `payments`. | Pay with a test card, and the booking moves to `pending_vendor`. A tampered signature returns 400. The webhook log is at `GET /admin/webhooks`. |
+| 2 | **Socket.IO real-time** | Vendors must answer within 6 hours, customers follow their order timeline, and quotes are negotiated in chat | Socket.IO runs on the same server and logs in with the access-token cookie. Rooms are `user:<id>`, `thread:<bookingOrQuoteId>` and `admins`. Events: `booking:status`, `notification:new`, `quote:new`, `quote:updated`, `message:new`. | Open two browsers. When the vendor accepts, the customer's timeline updates without a refresh, and chat messages appear live. |
+| 3 | **Multer + Cloudinary uploads** | Listing and handover photos are the evidence in damage disputes, and vendors upload KYC documents | Multer keeps files in memory (never on disk), allows up to 8 files of 5 MB, and checks the real file type from its first bytes. Files are streamed to Cloudinary. KYC files are private, and admins open them through 5-minute signed links. | Upload a photo and it appears. An 8 MB file or a renamed `.exe` is rejected with a clear message. |
+| 4 | **Rate limiting** | Login and the API are targets for password guessing and spam | 5 failed logins per 15 minutes per IP; the API allows 100 requests per minute. Over the limit, it returns 429 with `Retry-After`. | Six wrong passwords in a row give "Too many login attempts, try again in 15 minutes". |
+| 5 | **node-cron jobs** | Bookings run on timers | Each job is safe to run twice and every run is logged. Timeouts come from env, so the demo can use 2 minutes. The jobs: expire unpaid checkouts, auto-cancel and refund unanswered requests, default the return condition to good after 24 h, auto-accept damage claims after 48 h, refund deposits and queue payouts, complete service bookings, send delivery and pickup reminders, expire quotes and featured listings. | Set `VENDOR_REPLY_TIMEOUT_MIN=2`: an unanswered booking cancels and refunds on screen. |
+
+Stretch features:
+- Swagger docs at `/api-docs`, generated from the routes and their Zod schemas.
+- Jest tests at **90% line coverage**.
+- GitHub Actions CI.
+- Redis cache: catalogue responses carry an `X-Cache` HIT/MISS header and are cleared when a listing changes.
+- Admin chart data: `GET /admin/reports/timeseries` and `GET /admin/reports/top-categories`.
+- Email confirmations.
+
+## Architecture
+
+```mermaid
+flowchart LR
+  subgraph Browser
+    SPA[React SPA on Vercel]
+  end
+  subgraph Render
+    API[Express REST API /api/v1]
+    WS[Socket.IO]
+    CRON[node-cron jobs]
+  end
+  DB[(MongoDB Atlas)]
+  RZP[Razorpay test mode]
+  CLD[Cloudinary]
+  OSM[OpenStreetMap Nominatim]
+  REDIS[(Upstash Redis)]
+  MAIL[SMTP email]
+
+  SPA -- HTTPS + httpOnly cookies --> API
+  SPA <-- websocket --> WS
+  SPA -- Checkout widget --> RZP
+  API --> DB
+  CRON --> DB
+  API -- orders, refunds --> RZP
+  RZP -- signed webhook --> API
+  API -- uploads, signed KYC links --> CLD
+  API -- geocoding --> OSM
+  API -- cache --> REDIS
+  API -- confirmations --> MAIL
+```
+
+## Database (main collections)
+
+```mermaid
+erDiagram
+  USERS ||--o| VENDORS : "runs"
+  USERS ||--o| ORGANISATIONS : "owns"
+  VENDORS ||--o{ LISTINGS : "lists"
+  CATEGORIES ||--o{ LISTINGS : "groups"
+  USERS ||--o{ BOOKINGS : "books"
+  VENDORS ||--o{ BOOKINGS : "fulfils"
+  BOOKINGS }o--o{ LISTINGS : "items[]"
+  BOOKINGS ||--o{ PAYMENTS : "charges, refunds, payouts"
+  BOOKINGS ||--o| DISPUTES : "may have"
+  BOOKINGS ||--o| REVIEWS : "reviewed by"
+  USERS ||--o{ REQUIREMENTS : "posts"
+  REQUIREMENTS ||--o{ QUOTES : "receives"
+  VENDORS ||--o{ QUOTES : "sends"
+  QUOTES ||--o| BOOKINGS : "becomes"
+  USERS ||--o{ NOTIFICATIONS : "receives"
+  BOOKINGS ||--o{ MESSAGES : "chat thread"
+```
+
+Other collections: `carts`, `availability_blocks`, `coupons`, `settings`, `audit_logs`, `webhook_events`, `refreshtokens`, `geo_cache`, `counters`.
+
+Money is stored in paise (₹1 = 100). Bookings snapshot titles and prices, so later edits to a listing don't change past orders.
+
+## Booking lifecycle
+
+```mermaid
+stateDiagram-v2
+  [*] --> awaiting_payment: checkout or quote accepted
+  awaiting_payment --> pending_vendor: rental paid
+  awaiting_payment --> confirmed: service advance paid
+  awaiting_payment --> cancelled: not paid in 30 min
+  pending_vendor --> confirmed: vendor accepts
+  pending_vendor --> cancelled: vendor rejects or 6 h pass (refund)
+  confirmed --> delivered: delivery photos
+  confirmed --> cancelled: cancelled under policy (refund)
+  confirmed --> disputed: no-show
+  delivered --> in_use: customer confirms
+  in_use --> returned: pickup photos
+  returned --> completed: good return, deposit refunded
+  returned --> disputed: customer disputes damage claim
+  in_use --> completed: service done and balance paid
+  disputed --> completed: admin splits deposit
+  disputed --> cancelled: admin refunds in full
+```
+
+## Run it locally
+
+You need Node.js 20+ and a MongoDB Atlas cluster. The free M0 tier works, and transactions need a replica set, which Atlas provides.
+
+```bash
+cd server
+cp .env.example .env
+npm install
+npm run seed
+npm run dev
+```
+
+In `.env`, fill in at least `MONGODB_URI`, `JWT_ACCESS_SECRET` and `JWT_REFRESH_SECRET` (32+ characters each).
+
+```bash
+cd client
+cp .env.example .env
+npm install
+npm run dev
+```
+
+The API runs on `http://localhost:5000`, the app on `http://localhost:5173`, and the docs on `http://localhost:5000/api-docs`.
+
+**Without Razorpay keys**, a built-in fake gateway is used. Locally, complete a payment with `POST /api/v1/payments/dev/simulate { "orderId": "..." }`. **Without Cloudinary keys**, uploads are kept in memory and served by the API. Production refuses to start without Razorpay keys.
+
+### Server scripts
+
+| Command | What it does |
+|---|---|
+| `npm run dev` | Start with nodemon |
+| `npm start` | Start for production |
+| `npm run seed` | Wipe and refill the database with demo data |
+| `npm test` | Run all Jest tests (uses a temporary in-memory MongoDB) |
+| `npm run coverage` | Tests plus coverage report (fails under 60%) |
+| `npm run lint` / `npm run format` | ESLint / Prettier |
+
+## Deploying
+
+1. **Atlas:** create an M0 cluster in Mumbai, allow access from anywhere (`0.0.0.0/0`), and copy the connection string.
+2. **Render:** create a Blueprint from `render.yaml`, then fill in the env values it asks for. Set `CLIENT_URL` to the Vercel URL.
+3. **Vercel:** import the repo with `client/` as the root, and set `VITE_API_URL` to `<render URL>/api/v1`.
+4. **Razorpay:** in Test Mode, add a webhook to `<render URL>/api/v1/payments/webhook` for `payment.captured`, `payment.failed` and `refund.processed`, and put its secret in `RAZORPAY_WEBHOOK_SECRET`.
+5. Run the seed once against the production database, then open `/health` five minutes before the demo, because the free Render tier sleeps.
+
+## API overview
+
+All endpoints are under `/api/v1` and return `{ success, data, meta? }` or `{ success: false, message, error: { code, message } }`. The full list is in Swagger at `/api-docs`.
+
+| Area | Main endpoints |
+|---|---|
+| Auth | `POST /auth/register`, `/auth/login`, `/auth/refresh`, `/auth/logout`, `GET /auth/me` |
+| Catalogue | `GET /categories`, `/listings` (search by text, category, price, rating, distance, dates), `/listings/:id`, `/listings/:id/availability`, `/geocode` |
+| Cart and bookings | `GET/PUT /cart`, `POST /bookings/checkout`, `GET /bookings`, `/bookings/:id`, `/bookings/:id/invoice`, cancel, confirm-delivery, claim accept/dispute, pay-balance |
+| Payments | `POST /payments/verify`, `/payments/webhook` |
+| Vendor | `POST /vendors/apply`, `/vendor/listings` CRUD and date blocks, `/vendor/bookings` accept/reject/deliver/return/condition, `/vendor/earnings` |
+| Services | `/requirements`, `/requirements/:id/quotes`, `/quotes/:id/counter`, accept, reject |
+| Community | `/reviews`, `/vendors/:id/reviews`, `/organisations`, `/notifications`, `/threads/:id/messages` |
+| Uploads | `POST /uploads?purpose=listing|handover|dispute|avatar|kyc`, `/uploads/sign` |
+| Admin | vendors and KYC, listings and featured, bookings and ops checks, disputes, payouts, payments, webhooks, categories, settings, coupons, users, reports, audit log |
+
+## Business rules implemented
+
+- **Fees:** 12% commission on rentals (8% for repeat customers), 8% on services, a 2% convenience fee (₹29–₹199), 5% damage protection (minimum ₹99, covers up to ₹5,000), a 10% delivery and setup margin, GST at 18% on platform fees, and a 2% gateway fee deducted from the vendor's share. Admins can change all of these at `/admin/settings`.
+- **Deposits** are capped at the rent, with a ₹200 minimum, and refunded after a good return.
+- **Cancellation:** 7+ days before the start, a full refund minus the convenience fee; 2–7 days, 75% back; under 48 hours, 25% back. The deposit is always refunded. A vendor who cancels gives the customer a ₹200 credit and gets a strike; 3 strikes in 90 days suspend the vendor.
+- **Damage:** the vendor reports within 24 hours of pickup, otherwise the return counts as good. The claim comes from the listing's damage chart and is capped at the deposit plus protection. The customer accepts or disputes within 48 hours; no reply counts as accepted. Protection pays the claim before the deposit is touched.
+- **Problems** must be reported within 2 hours of delivery. No-shows can be reported after the start date, and admins can refund in full.
+- **Services:** the customer pays a 30% advance (or the full amount). 30% of the vendor's share is released at confirmation, and the balance after completion.
+- **Quality:** a rating below 3.5 after 10 reviews flags the vendor; below 3.0 pauses their listings. A new vendor's first 5 bookings get an operations check.
+- **Contact masking:** phone numbers and addresses stay hidden, and phone numbers and emails in chat are masked, until a booking is confirmed.
+- **Repeat bookings** earn the customer a 5% credit, which can be spent at checkout.

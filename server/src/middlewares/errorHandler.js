@@ -1,30 +1,30 @@
 import { ZodError } from 'zod';
 import mongoose from 'mongoose';
-import { ApiError } from '../utils/ApiError.js';
+import { AppError } from '../utils/AppError.js';
 import { isProd } from '../config/env.js';
 
 export function notFound(req, res, next) {
-  next(new ApiError(404, 'NOT_FOUND', `Route ${req.method} ${req.originalUrl} not found`));
+  next(new AppError(404, 'NOT_FOUND', `Route ${req.method} ${req.originalUrl} not found`));
 }
 
 function normalize(err) {
-  if (err instanceof ApiError) return err;
+  if (err instanceof AppError) return err;
   if (err instanceof ZodError) {
     const first = err.issues[0];
     const path = first.path.join('.');
-    const apiError = new ApiError(400, 'VALIDATION_ERROR', path ? `${path}: ${first.message}` : first.message);
+    const apiError = new AppError(400, 'VALIDATION_ERROR', path ? `${path}: ${first.message}` : first.message);
     apiError.details = err.issues.map((i) => ({ path: i.path.join('.'), message: i.message }));
     return apiError;
   }
-  if (err instanceof mongoose.Error.CastError) return new ApiError(400, 'INVALID_ID', `Invalid ${err.path}`);
+  if (err instanceof mongoose.Error.CastError) return new AppError(400, 'INVALID_ID', `Invalid ${err.path}`);
   if (err instanceof mongoose.Error.ValidationError) {
-    return new ApiError(400, 'VALIDATION_ERROR', Object.values(err.errors)[0].message);
+    return new AppError(400, 'VALIDATION_ERROR', Object.values(err.errors)[0].message);
   }
   if (err?.code === 11000) {
     const fields = Object.keys(err.keyValue || {}).join(', ') || 'Value';
-    return new ApiError(409, 'DUPLICATE', `${fields} already exists`);
+    return new AppError(409, 'DUPLICATE', `${fields} already exists`);
   }
-  if (err?.type === 'entity.parse.failed') return new ApiError(400, 'INVALID_JSON', 'Request body is not valid JSON');
+  if (err?.type === 'entity.parse.failed') return new AppError(400, 'INVALID_JSON', 'Request body is not valid JSON');
   return null;
 }
 
