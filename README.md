@@ -187,6 +187,10 @@ The API runs on `http://localhost:5000`, the app on `http://localhost:5173`, and
 | `npm run coverage` | Tests plus coverage report (fails under 60%) |
 | `npm run lint` / `npm run format` | ESLint / Prettier |
 
+## Contributing
+
+Work happens on feature branches and is merged into `main` through reviewed pull requests with green CI. See [CONTRIBUTING.md](CONTRIBUTING.md).
+
 ## Deploying
 
 1. **Atlas:** create an M0 cluster in Mumbai, allow access from anywhere (`0.0.0.0/0`), and copy the connection string.
