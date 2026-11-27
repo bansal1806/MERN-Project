@@ -1,5 +1,7 @@
-import 'dotenv/config';
+import dotenv from 'dotenv';
 import { z } from 'zod';
+
+if (process.env.NODE_ENV !== 'test') dotenv.config({ quiet: true });
 
 const secret = (name) => z.string().min(32, `${name} must be at least 32 characters`);
 const optional = (schema) => z.preprocess((v) => (v === '' ? undefined : v), schema.optional());
@@ -55,5 +57,8 @@ if (!parsed.success) {
 }
 
 export const env = parsed.data;
+export const clientOrigins = env.CLIENT_URL.split(',')
+  .map((origin) => origin.trim().replace(/\/$/, ''))
+  .filter(Boolean);
 export const isProd = env.NODE_ENV === 'production';
 export const isTest = env.NODE_ENV === 'test';

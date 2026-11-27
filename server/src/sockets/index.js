@@ -1,6 +1,6 @@
 import { Server } from 'socket.io';
 import { parse as parseCookie } from 'cookie';
-import { env } from '../config/env.js';
+import { clientOrigins } from '../config/env.js';
 import { User } from '../models/index.js';
 import { ACCESS_COOKIE, verifyAccessToken } from '../services/tokens.js';
 
@@ -38,7 +38,7 @@ function reply(ack, body) {
 }
 
 export function initSockets(httpServer) {
-  io = new Server(httpServer, { cors: { origin: env.CLIENT_URL, credentials: true } });
+  io = new Server(httpServer, { cors: { origin: clientOrigins, credentials: true } });
   io.use(authenticate);
 
   io.on('connection', async (socket) => {
