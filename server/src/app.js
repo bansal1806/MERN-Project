@@ -6,7 +6,7 @@ import morgan from 'morgan';
 import mongoSanitize from 'express-mongo-sanitize';
 import swaggerUi from 'swagger-ui-express';
 
-import { env } from './config/env.js';
+import { env, clientOrigins } from './config/env.js';
 import routes, { health } from './routes/index.js';
 import authRoutes from './routes/authRoutes.js';
 import { webhookHandler } from './routes/paymentRoutes.js';
@@ -27,7 +27,7 @@ app.use('/api-docs', helmet({ contentSecurityPolicy: false }), swaggerUi.serve, 
 );
 
 app.use(helmet({ crossOriginResourcePolicy: { policy: 'cross-origin' } }));
-app.use(cors({ origin: env.CLIENT_URL, credentials: true }));
+app.use(cors({ origin: clientOrigins, credentials: true }));
 app.post('/api/v1/payments/webhook', express.raw({ type: '*/*', limit: '1mb' }), webhookHandler);
 app.use(express.json({ limit: '1mb' }));
 app.use(cookieParser());
