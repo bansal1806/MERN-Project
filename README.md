@@ -2,14 +2,17 @@
 
 A marketplace where people in Jaipur rent festive and event decor and hire local event services from verified vendors. The platform holds payments and security deposits until the event is done, checks every handover with photos, and settles damage claims and disputes.
 
-Built with MongoDB, Express, React and Node.js for **CS1237**.
+Built with MongoDB, Express, React and Node.js.
 
 | | Link |
 |---|---|
-| Live app | _add the Vercel URL after deploying_ |
-| Live API | _add the Render URL after deploying_ |
-| API docs | `<API URL>/api-docs` |
-| Health check | `<API URL>/health` |
+| Live app (Vercel) | https://mern-project-vert-eta.vercel.app |
+| Live API (Render) | https://mern-project-1-yc1x.onrender.com/api/v1 |
+| API docs (Swagger) | https://mern-project-1-yc1x.onrender.com/api-docs |
+| Health check | https://mern-project-1-yc1x.onrender.com/health |
+| Source code | https://github.com/bansal1806/MERN-Project |
+
+The API runs on Render's free tier, which sleeps when idle, so the first request after a while can take up to a minute. Open the health check link first to wake it up.
 
 ## Team
 
@@ -194,9 +197,9 @@ Work happens on feature branches and is merged into `main` through reviewed pull
 ## Deploying
 
 1. **Atlas:** create an M0 cluster in Mumbai, allow access from anywhere (`0.0.0.0/0`), and copy the connection string.
-2. **Render:** create a Blueprint from `render.yaml`, then fill in the env values it asks for. Set `CLIENT_URL` to the Vercel URL. To also allow Vercel preview deployments, list several origins separated by commas, for example `https://utsav-rent.vercel.app,https://utsav-rent-git-main-<team>.vercel.app`.
-3. **Vercel:** import the repo, set **Root Directory** to `client` (framework: Vite), and set `VITE_API_URL` to `<render URL>/api/v1` and `VITE_RAZORPAY_KEY_ID` to the test key ID. `client/vercel.json` sends every page route to `index.html`. There is no root `vercel.json`, because the API runs on Render, where Socket.IO and the cron jobs can stay running.
-4. **Razorpay:** in Test Mode, add a webhook to `<render URL>/api/v1/payments/webhook` for `payment.captured`, `payment.failed` and `refund.processed`, and put its secret in `RAZORPAY_WEBHOOK_SECRET`.
+2. **Render:** create a Blueprint from `render.yaml`, then fill in the env values it asks for. Set `CLIENT_URL` to the Vercel URL (`https://mern-project-vert-eta.vercel.app`). To also allow Vercel preview deployments, list several origins separated by commas, for example `https://utsav-rent.vercel.app,https://utsav-rent-git-main-<team>.vercel.app`.
+3. **Vercel:** import the repo, set **Root Directory** to `client` (framework: Vite), and set `VITE_API_URL` to `https://mern-project-1-yc1x.onrender.com/api/v1` and `VITE_RAZORPAY_KEY_ID` to the test key ID. `client/vercel.json` sends every page route to `index.html`. There is no root `vercel.json`, because the API runs on Render, where Socket.IO and the cron jobs can stay running.
+4. **Razorpay:** in Test Mode, add a webhook to `https://mern-project-1-yc1x.onrender.com/api/v1/payments/webhook` for `payment.captured`, `payment.failed` and `refund.processed`, and put its secret in `RAZORPAY_WEBHOOK_SECRET`.
 5. Run the seed once against the production database, then open `/health` five minutes before the demo, because the free Render tier sleeps.
 
 ## API overview
