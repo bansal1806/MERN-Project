@@ -3,7 +3,12 @@ import { asyncHandler } from '../utils/asyncHandler.js';
 import { idParams } from '../utils/validators.js';
 import { validate } from '../middlewares/validate.js';
 import { requireAuth, requireRole, requireVendor } from '../middlewares/auth.js';
-import { blockSchema, createListingSchema, updateListingSchema } from '../validators/listingSchemas.js';
+import {
+  availabilityQuery,
+  blockSchema,
+  createListingSchema,
+  updateListingSchema,
+} from '../validators/listingSchemas.js';
 import {
   bookingListQuery,
   conditionSchema,
@@ -30,6 +35,12 @@ router.post(
   '/listings/:id/blocks',
   validate({ params: idParams, body: blockSchema }),
   asyncHandler(listings.addBlocks),
+);
+
+router.get(
+  '/listings/:id/availability',
+  validate({ params: idParams, query: availabilityQuery }),
+  asyncHandler(listings.calendar),
 );
 
 router.get('/bookings', validate({ query: bookingListQuery }), asyncHandler(bookings.list));

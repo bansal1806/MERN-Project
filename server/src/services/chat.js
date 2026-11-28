@@ -8,6 +8,20 @@ import { notify } from './notify.js';
 const PHONE = /(?:\+?91[\s-]*)?(?:\d[\s-]*){10}\b/g;
 const EMAIL = /[\w.+-]+@[\w-]+\.[\w.]+/g;
 const MASK = '[hidden until the booking is confirmed]';
+export const CHAT_LIMIT = { messages: 20, windowMs: 60 * 1000 };
+const recentSends = new Map();
+
+function assertChatRate(userId, now = Date.now()) {
+  const key = String(userId);
+  const since = now - CHAT_LIMIT.windowMs;
+  const times = (recentSends.get(key) ?? []).filter((t) => t > since);
+  if (times.length >= CHAT_LIMIT.messages) {
+    throw new AppError(429, 'CHAT_RATE_LIMITED', 'You are sending messages too fast, wait a minute');
+  }
+  times.push(now);
+  recentSends.set(key, times);
+  if (recentSends.size > 5000) recentSends.clear();
+}
 
 export function maskContacts(text) {
   const masked = text.replace(PHONE, (m) => (m.replace(/\D/g, '').length >= 10 ? MASK : m)).replace(EMAIL, MASK);
@@ -74,6 +88,7 @@ export async function sendMessage(user, threadId, rawBody) {
   if (text.length > 2000) throw new AppError(400, 'VALIDATION_ERROR', 'Message is too long');
 
   const thread = await canAccessThread(user, threadId);
+  assertChatRate(user._id);
   const { body, masked } = thread.contactsVisible ? { body: text, masked: false } : maskContacts(text);
   const message = await Message.create({
     threadId,

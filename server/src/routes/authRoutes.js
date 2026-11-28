@@ -13,5 +13,6 @@ router.post('/login', loginLimiter, validate({ body: loginSchema }), asyncHandle
 router.post('/refresh', asyncHandler(auth.refresh));
 router.post('/logout', asyncHandler(auth.logout));
 router.get('/me', requireAuth, asyncHandler(auth.me));
+router.get('/socket-ticket', requireAuth, auth.socketTicket);
 
 export default router;

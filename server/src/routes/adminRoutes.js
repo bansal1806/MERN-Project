@@ -10,6 +10,8 @@ import {
   couponListQuery,
   couponUpdateSchema,
   disputeListQuery,
+  kycParams,
+  kycVerifySchema,
   featuredSchema,
   listingListQuery,
   listingStatusSchema,
@@ -44,6 +46,11 @@ router.patch(
   asyncHandler(admin.setVendorStatus),
 );
 router.get('/vendors/:id/kyc', byId, asyncHandler(vendorKyc));
+router.patch(
+  '/vendors/:id/kyc/:kind',
+  validate({ params: kycParams, body: kycVerifySchema }),
+  asyncHandler(admin.verifyKycDoc),
+);
 
 router.get('/listings', validate({ query: listingListQuery }), asyncHandler(admin.listListings));
 router.patch(

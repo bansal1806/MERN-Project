@@ -26,12 +26,29 @@ export function signAccessToken(user) {
   });
 }
 
-export function verifyAccessToken(token) {
+export const SOCKET_TICKET_SECONDS = 60;
+
+export function signSocketTicket(user) {
+  return jwt.sign({ sub: user.id }, env.JWT_ACCESS_SECRET, { expiresIn: SOCKET_TICKET_SECONDS, audience: 'socket' });
+}
+
+export function verifySocketTicket(ticket) {
   try {
-    return jwt.verify(token, env.JWT_ACCESS_SECRET);
+    return jwt.verify(ticket, env.JWT_ACCESS_SECRET, { audience: 'socket' });
+  } catch {
+    throw new AppError(401, 'TOKEN_INVALID', 'Socket ticket expired');
+  }
+}
+
+export function verifyAccessToken(token) {
+  let payload;
+  try {
+    payload = jwt.verify(token, env.JWT_ACCESS_SECRET);
   } catch {
     throw new AppError(401, 'TOKEN_INVALID', 'Session expired, please refresh');
   }
+  if (payload.aud) throw new AppError(401, 'TOKEN_INVALID', 'Session expired, please refresh');
+  return payload;
 }
 
 async function issueRefreshToken(userId) {

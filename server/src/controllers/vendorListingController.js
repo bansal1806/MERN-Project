@@ -2,6 +2,8 @@ import { AvailabilityBlock, Category, Listing } from '../models/index.js';
 import { AppError } from '../utils/AppError.js';
 import { ok } from '../utils/respond.js';
 import { toDay } from '../utils/dates.js';
+import { settings } from '../config/settings.js';
+import { getAvailability } from '../services/availability.js';
 
 async function assertCategory(categoryId) {
   if (!(await Category.exists({ _id: categoryId, isActive: true }))) {
@@ -72,4 +74,21 @@ export async function addBlocks(req, res) {
     dates.map((d) => ({ listingId: listing._id, date: toDay(d), qty: qty ?? null, reason })),
   );
   ok(res, blocks, { status: 201 });
+}
+
+export async function calendar(req, res) {
+  const listing = await findOwn(req);
+  const days = await getAvailability(listing, req.query.startDate, req.query.endDate);
+  const blocks = await AvailabilityBlock.find({
+    listingId: listing._id,
+    date: { $gte: toDay(req.query.startDate), $lte: toDay(req.query.endDate) },
+  }).sort({ date: 1 });
+  ok(res, {
+    listingId: listing.id,
+    status: listing.status,
+    quantity: listing.quantity,
+    bufferDays: settings.bufferDays,
+    days,
+    blocks,
+  });
 }

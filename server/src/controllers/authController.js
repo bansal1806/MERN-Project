@@ -6,6 +6,8 @@ import { safeEqual } from '../utils/crypto.js';
 import { hashPassword, verifyPassword } from '../utils/password.js';
 import {
   REFRESH_COOKIE,
+  SOCKET_TICKET_SECONDS,
+  signSocketTicket,
   startSession,
   clearSession,
   rotateRefreshToken,
@@ -99,4 +101,8 @@ export async function logout(req, res) {
 
 export async function me(req, res) {
   ok(res, { user: await publicUser(req.user) });
+}
+
+export function socketTicket(req, res) {
+  ok(res, { ticket: signSocketTicket(req.user), expiresInSeconds: SOCKET_TICKET_SECONDS });
 }
