@@ -360,6 +360,11 @@ describe('handover and disputes', () => {
       .send({ message: 'It was already cracked' })
       .expect(200);
 
+    const seen = await api.get(`/api/v1/bookings/${s.bookingId}/dispute`).set('Cookie', s.vendor).expect(200);
+    expect(seen.body.data.id).toBe(dispute.id);
+    expect(seen.body.data.viewerRole).toBe('vendor');
+    expect(seen.body.data.responses.at(-1).by.name).toBeTruthy();
+
     const deposit = dispute.bookingId.amounts.deposit;
     await api
       .patch(`/api/v1/admin/disputes/${dispute.id}/resolve`)

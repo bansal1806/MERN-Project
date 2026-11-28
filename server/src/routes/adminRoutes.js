@@ -31,7 +31,7 @@ import { bookingIdParams, paymentListQuery, payoutListQuery } from '../validator
 import * as admin from '../controllers/adminController.js';
 import * as payments from '../controllers/paymentController.js';
 import { vendorKyc } from '../controllers/uploadController.js';
-import { createCategory, updateCategory } from '../controllers/categoryController.js';
+import { createCategory, listAllCategories, updateCategory } from '../controllers/categoryController.js';
 import { invalidateCatalog } from '../services/cache.js';
 
 const router = Router();
@@ -78,6 +78,7 @@ router.patch(
   asyncHandler(admin.resolveDispute),
 );
 
+router.get('/categories', asyncHandler(listAllCategories));
 router.post('/categories', invalidateCatalog, validate({ body: createCategorySchema }), asyncHandler(createCategory));
 router.patch(
   '/categories/:id',

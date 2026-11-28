@@ -39,3 +39,7 @@ export async function updateCategory(req, res) {
   if (!category) throw new AppError(404, 'CATEGORY_NOT_FOUND', 'Category not found');
   ok(res, category);
 }
+
+export async function listAllCategories(req, res) {
+  ok(res, await Category.find().sort({ sortOrder: 1, name: 1 }));
+}

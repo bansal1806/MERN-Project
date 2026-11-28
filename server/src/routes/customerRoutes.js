@@ -36,6 +36,7 @@ router.post(
 );
 router.post('/bookings/:id/pay-balance', byId, asyncHandler(bookings.payBalance));
 
+router.get('/bookings/:id/dispute', byId, asyncHandler(disputes.forBooking));
 router.post('/disputes', validate({ body: raiseDisputeSchema }), asyncHandler(disputes.raise));
 router.get('/disputes/:id', byId, asyncHandler(disputes.getOne));
 router.post(
