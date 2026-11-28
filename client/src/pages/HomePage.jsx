@@ -1,13 +1,17 @@
-import { useCallback, useEffect, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Search, Calendar, MapPin, ShoppingCart, Check, Star } from 'lucide-react';
+import { Search, Calendar, MapPin, ShoppingCart, Check, Star, SlidersHorizontal, Map, LayoutGrid } from 'lucide-react';
 import { useAuth } from '../hooks/useAuth';
 import { useCart } from '../hooks/useCart';
 import { useResource } from '../hooks/useResource';
 import { api, apiList } from '../services/api';
-import { imageOf, rupees } from '../utils/format';
+import { imageOf, rupees, toPaise } from '../utils/format';
 import { JAIPUR_CENTER } from '../utils/constants';
 import { Empty, ErrorBanner, Loading } from '../components/Feedback';
+import AddressSearch from '../components/AddressSearch';
+
+const ResultsMap = lazy(() => import('../components/ResultsMap'));
+const RADII = [5, 10, 25, 50];
 
 export default function HomePage() {
   const { user } = useAuth();
@@ -18,15 +22,30 @@ export default function HomePage() {
   const [dates, setDates] = useState({ startDate: '', endDate: '' });
   const [sort, setSort] = useState('distance');
   const [addedId, setAddedId] = useState(null);
+  const [venue, setVenue] = useState(null);
+  const [radiusKm, setRadiusKm] = useState(25);
+  const [type, setType] = useState('');
+  const [priceInput, setPriceInput] = useState({ min: '', max: '' });
+  const [price, setPrice] = useState({ min: '', max: '' });
+  const [minRating, setMinRating] = useState('');
+  const [view, setView] = useState('grid');
+  const [showFilters, setShowFilters] = useState(false);
 
   useEffect(() => {
     const timer = setTimeout(() => setQuery(searchTerm.trim()), 350);
     return () => clearTimeout(timer);
   }, [searchTerm]);
 
+  useEffect(() => {
+    const timer = setTimeout(() => setPrice(priceInput), 500);
+    return () => clearTimeout(timer);
+  }, [priceInput]);
+
   const home = user?.addresses?.find((a) => a.location)?.location?.coordinates;
-  const lng = home ? home[0] : JAIPUR_CENTER.lng;
-  const lat = home ? home[1] : JAIPUR_CENTER.lat;
+  const lng = venue ? venue.lng : home ? home[0] : JAIPUR_CENTER.lng;
+  const lat = venue ? venue.lat : home ? home[1] : JAIPUR_CENTER.lat;
+  const placeLabel = venue ? venue.label : home ? 'your saved address' : 'central Jaipur';
+  const activeFilters = [type, price.min, price.max, minRating].filter(Boolean).length;
 
   const loadCategories = useCallback(() => api.get('/categories'), []);
   const categories = useResource(loadCategories, []);
@@ -40,14 +59,32 @@ export default function HomePage() {
           category,
           lat,
           lng,
-          radiusKm: 25,
+          radiusKm,
           sort,
           limit: 48,
+          type,
+          minPrice: price.min ? toPaise(price.min) : undefined,
+          maxPrice: price.max ? toPaise(price.max) : undefined,
+          rating: minRating || undefined,
           startDate: hasDates ? dates.startDate : undefined,
           endDate: hasDates ? dates.endDate : undefined,
         },
       }),
-    [query, category, lat, lng, sort, hasDates, dates.startDate, dates.endDate],
+    [
+      query,
+      category,
+      lat,
+      lng,
+      radiusKm,
+      sort,
+      type,
+      price.min,
+      price.max,
+      minRating,
+      hasDates,
+      dates.startDate,
+      dates.endDate,
+    ],
   );
   const listings = useResource(loadListings, { items: [], meta: {} });
 
@@ -115,8 +152,92 @@ export default function HomePage() {
             <option value="price_asc">Price: low to high</option>
             <option value="price_desc">Price: high to low</option>
             <option value="rating">Top rated</option>
+            <option value="newest">Newest</option>
           </select>
+          <button
+            type="button"
+            className={`btn-outline filter-toggle ${showFilters ? 'active' : ''}`}
+            onClick={() => setShowFilters(!showFilters)}
+            aria-expanded={showFilters}
+          >
+            <SlidersHorizontal size={15} /> Filters{activeFilters ? ` (${activeFilters})` : ''}
+          </button>
         </div>
+
+        <div className="venue-row">
+          <AddressSearch
+            placeholder="Event venue, e.g. Birla Auditorium or Malviya Nagar"
+            onPick={(r) => setVenue({ lat: r.lat, lng: r.lng, label: r.label.split(',').slice(0, 2).join(',') })}
+          />
+          {venue && (
+            <button type="button" className="link-button venue-clear" onClick={() => setVenue(null)}>
+              Use {home ? 'my saved address' : 'central Jaipur'}
+            </button>
+          )}
+        </div>
+
+        {showFilters && (
+          <div className="filter-panel">
+            <label>
+              Show
+              <select value={type} onChange={(e) => setType(e.target.value)}>
+                <option value="">Rentals and services</option>
+                <option value="rental">Rentals only</option>
+                <option value="service">Services only</option>
+              </select>
+            </label>
+            <label>
+              Distance
+              <select value={radiusKm} onChange={(e) => setRadiusKm(Number(e.target.value))}>
+                {RADII.map((r) => (
+                  <option key={r} value={r}>
+                    Within {r} km
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>
+              Min price (₹/day)
+              <input
+                type="number"
+                min={0}
+                value={priceInput.min}
+                onChange={(e) => setPriceInput({ ...priceInput, min: e.target.value })}
+              />
+            </label>
+            <label>
+              Max price (₹/day)
+              <input
+                type="number"
+                min={0}
+                value={priceInput.max}
+                onChange={(e) => setPriceInput({ ...priceInput, max: e.target.value })}
+              />
+            </label>
+            <label>
+              Rating
+              <select value={minRating} onChange={(e) => setMinRating(e.target.value)}>
+                <option value="">Any rating</option>
+                <option value="4.5">4.5★ and up</option>
+                <option value="4">4★ and up</option>
+                <option value="3">3★ and up</option>
+              </select>
+            </label>
+            {activeFilters > 0 && (
+              <button
+                type="button"
+                className="link-button"
+                onClick={() => {
+                  setType('');
+                  setPriceInput({ min: '', max: '' });
+                  setMinRating('');
+                }}
+              >
+                Clear filters
+              </button>
+            )}
+          </div>
+        )}
       </div>
 
       <div style={{ marginBottom: '2rem' }}>
@@ -154,8 +275,30 @@ export default function HomePage() {
           <h2>
             {hasDates ? 'Available for your dates' : 'Rentals near you'} ({listings.data.items.length})
           </h2>
-          <span className="muted" style={{ display: 'flex', alignItems: 'center', gap: '0.25rem' }}>
-            <MapPin size={14} /> Within 25 km of {home ? 'your saved address' : 'central Jaipur'}
+          <span className="results-tools">
+            <span className="muted" style={{ display: 'flex', alignItems: 'center', gap: '0.25rem' }}>
+              <MapPin size={14} /> Within {radiusKm} km of {placeLabel}
+            </span>
+            <span className="segmented compact" role="tablist" aria-label="Results view">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={view === 'grid'}
+                className={view === 'grid' ? 'active' : ''}
+                onClick={() => setView('grid')}
+              >
+                <LayoutGrid size={14} /> Grid
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={view === 'map'}
+                className={view === 'map' ? 'active' : ''}
+                onClick={() => setView('map')}
+              >
+                <Map size={14} /> Map
+              </button>
+            </span>
           </span>
         </div>
 
@@ -164,8 +307,12 @@ export default function HomePage() {
           <Loading label="Loading the Jaipur catalogue..." />
         ) : listings.data.items.length === 0 ? (
           <Empty title="No decor found nearby">
-            Try another search, widen your dates or clear the category filter.
+            Try another search, a bigger distance, other dates or fewer filters.
           </Empty>
+        ) : view === 'map' ? (
+          <Suspense fallback={<Loading label="Loading map..." />}>
+            <ResultsMap center={{ lat, lng }} radiusKm={radiusKm} items={listings.data.items} />
+          </Suspense>
         ) : (
           <div className="listings-grid">
             {listings.data.items.map((item) => (
