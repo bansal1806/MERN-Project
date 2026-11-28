@@ -1,414 +1,931 @@
-import React, { useState, useEffect } from 'react';
+import { useCallback, useState } from 'react';
 import {
-  AlertTriangle,
-  Package,
+  BarChart3,
   Store,
+  Package,
+  Scale,
+  ClipboardList,
+  Wallet,
   Settings,
-  IndianRupee,
+  Tag,
+  Users,
+  History,
+  Check,
+  X,
+  FileText,
 } from 'lucide-react';
-import { apiFetch } from '../services/api';
+import {
+  ResponsiveContainer,
+  LineChart,
+  Line,
+  XAxis,
+  YAxis,
+  Tooltip,
+  CartesianGrid,
+  BarChart,
+  Bar,
+  Legend,
+} from 'recharts';
+import { api, apiList } from '../services/api';
+import { useResource } from '../hooks/useResource';
+import {
+  dateRange,
+  daysFromToday,
+  imageOf,
+  itemsTitle,
+  rupees,
+  shortDate,
+  statusLabel,
+  toPaise,
+} from '../utils/format';
+import { Empty, ErrorBanner, Loading, StatusPill, SuccessBanner } from '../components/Feedback';
 
-export default function AdminPage({ bookings = [], setBookings }) {
-  const [activeTab, setActiveTab] = useState('vendors');
+const TABS = [
+  { id: 'reports', label: 'Reports', icon: BarChart3 },
+  { id: 'vendors', label: 'Vendor KYC', icon: Store },
+  { id: 'listings', label: 'Listings', icon: Package },
+  { id: 'disputes', label: 'Disputes', icon: Scale },
+  { id: 'bookings', label: 'Bookings', icon: ClipboardList },
+  { id: 'payouts', label: 'Payouts', icon: Wallet },
+  { id: 'coupons', label: 'Coupons', icon: Tag },
+  { id: 'users', label: 'Users', icon: Users },
+  { id: 'settings', label: 'Settings', icon: Settings },
+  { id: 'audit', label: 'Audit log', icon: History },
+];
 
-  const [vendors, setVendors] = useState([
-    { id: 'vnd_1', name: 'Shree Ram Tent House', area: 'Vaishali Nagar', type: 'Tent & Seating', pan: 'ABCDE1234F', gst: '08AAAAA0000A1Z5', status: 'Pending' },
-    { id: 'vnd_2', name: 'PinkCity Lights & DJ', area: 'Malviya Nagar', type: 'Sound & Light', pan: 'FGHIJ5678K', gst: 'Unregistered', status: 'Approved' },
-    { id: 'vnd_3', name: 'Jaipur Royal Caterers', area: 'C-Scheme', type: 'Catering', pan: 'KLMNO9012P', gst: '08BBBBB1111B2Z6', status: 'Pending' },
-  ]);
+const RATE_KEYS = [
+  'commissionRental',
+  'commissionService',
+  'repeatCommission',
+  'repeatCustomerCreditRate',
+  'convenienceRate',
+  'protectionRate',
+  'fulfilmentMargin',
+  'gstRate',
+  'gatewayFeeRate',
+  'serviceAdvanceRate',
+];
+const MONEY_KEYS = [
+  'convenienceMin',
+  'convenienceMax',
+  'protectionMin',
+  'protectionCover',
+  'depositMin',
+  'vendorCancelCredit',
+];
+const COUNT_KEYS = [
+  'disputeWindowHours',
+  'deliveryReportHours',
+  'strikesToSuspend',
+  'strikeWindowDays',
+  'reviewFlagRating',
+  'reviewPauseRating',
+  'reviewMinCount',
+  'opsCheckFirstBookings',
+];
 
-  const [pendingListings, setPendingListings] = useState([
-    { id: 'pl_1', title: '16x12 ft LED Truss Stage Setup', vendor: 'PinkCity Lights & DJ', price: 7500, deposit: 4000, status: 'pending_review' },
-    { id: 'pl_2', title: 'Brass Urli & Diya Entrance Decor Pack', vendor: 'Royal Decorators Jaipur', price: 1200, deposit: 600, status: 'pending_review' },
-  ]);
-
-  const [disputes, setDisputes] = useState([
-    {
-      id: 'dsp_1',
-      bookingNo: 'UR-2026-000089',
-      vendor: 'Royal Decorators Jaipur',
-      customer: 'Ananya Verma',
-      reason: 'Minor Floral Frame Damage',
-      depositHeld: 1500,
-      claimedAmount: 800,
-      vendorShare: 500,
-      status: 'open',
-    },
-  ]);
-
-  const [platformSettings, setPlatformSettings] = useState({
-    rentalCommission: 12,
-    serviceCommission: 8,
-    convenienceFeePct: 2,
-    protectionFeePct: 5,
-    autoCancelHours: 6,
-  });
-  const [coupons, setCoupons] = useState([
-    { code: 'XMAS10', discount: '10% off (up to ₹500)', active: true },
-    { code: 'UTSAV200', discount: 'Flat ₹200 off first booking', active: true },
-  ]);
-  const [newCoupon, setNewCoupon] = useState({ code: '', discount: '' });
-  const [settingsSaved, setSettingsSaved] = useState(false);
-
-  useEffect(() => {
-    const loadAdminData = async () => {
-      const [vRes, lRes, dRes, bRes] = await Promise.allSettled([
-        apiFetch('/admin/vendors'),
-        apiFetch('/admin/listings'),
-        apiFetch('/admin/disputes'),
-        apiFetch('/admin/bookings'),
-      ]);
-
-      if (vRes.status === 'fulfilled') {
-        const list = Array.isArray(vRes.value) ? vRes.value : vRes.value.vendors || [];
-        if (list.length > 0) setVendors(list.map((v) => ({ ...v, id: v._id || v.id })));
-      }
-      if (lRes.status === 'fulfilled') {
-        const list = Array.isArray(lRes.value) ? lRes.value : lRes.value.listings || [];
-        if (list.length > 0) {
-          setPendingListings(
-            list.map((l) => ({
-              ...l,
-              id: l._id || l.id,
-              price: l.pricePerDay ?? l.price,
-              deposit: l.depositPerUnit ?? l.deposit,
-            }))
-          );
-        }
-      }
-      if (dRes.status === 'fulfilled') {
-        const list = Array.isArray(dRes.value) ? dRes.value : dRes.value.disputes || [];
-        if (list.length > 0) setDisputes(list.map((d) => ({ ...d, id: d._id || d.id })));
-      }
-      if (bRes.status === 'fulfilled' && setBookings) {
-        const list = Array.isArray(bRes.value) ? bRes.value : bRes.value.bookings || [];
-        if (list.length > 0) {
-          setBookings(
-            list.map((b) => ({
-              ...b,
-              id: b._id || b.id,
-              title: b.title || b.items?.map((i) => i.title).join(', ') || 'Rental Order',
-              total: b.totalAmount ?? b.total ?? 0,
-            }))
-          );
-        }
-      }
-    };
-
-    loadAdminData();
-  }, [setBookings]);
-
-  const handleVendorStatus = async (id, status) => {
+function useAction() {
+  const [error, setError] = useState(null);
+  const [message, setMessage] = useState('');
+  const run = async (fn, success) => {
+    setError(null);
+    setMessage('');
     try {
-      await apiFetch(`/admin/vendors/${id}`, {
-        method: 'PATCH',
-        body: JSON.stringify({ status }),
-      });
-    } catch {
-      // Fallback
+      await fn();
+      setMessage(success);
+      return true;
+    } catch (err) {
+      setError(err);
+      return false;
     }
-    setVendors(vendors.map((v) => (v.id === id ? { ...v, status } : v)));
+  };
+  return { error, message, run };
+}
+
+function Feedback({ action, resource }) {
+  return (
+    <>
+      <SuccessBanner message={action.message} />
+      <ErrorBanner error={resource?.error || action.error} onRetry={resource?.error ? resource.reload : undefined} />
+    </>
+  );
+}
+
+const humanize = (key) => key.replace(/([A-Z])/g, ' $1').replace(/^./, (c) => c.toUpperCase());
+
+function Reports() {
+  const [from, setFrom] = useState(() => daysFromToday(-30));
+  const to = daysFromToday(0);
+  const loadSummary = useCallback(() => api.get('/admin/reports/summary', { from, to }), [from, to]);
+  const loadSeries = useCallback(() => api.get('/admin/reports/timeseries', { from, to, interval: 'day' }), [from, to]);
+  const loadTop = useCallback(() => api.get('/admin/reports/top-categories', { from, to, limit: 6 }), [from, to]);
+  const summary = useResource(loadSummary);
+  const series = useResource(loadSeries, []);
+  const top = useResource(loadTop, []);
+
+  if (summary.loading) return <Loading label="Loading reports..." />;
+  if (summary.error) return <ErrorBanner error={summary.error} onRetry={summary.reload} />;
+  const s = summary.data;
+  const chartSeries = series.data.map((r) => ({
+    period: r.period.slice(5),
+    GMV: r.gmv / 100,
+    Revenue: r.revenue / 100,
+    Bookings: r.bookings,
+  }));
+  const chartTop = top.data.map((r) => ({
+    name: r.name,
+    Rent: r.rent / 100,
+    Bookings: r.bookings,
+  }));
+
+  return (
+    <div className="stack">
+      <label className="inline-form">
+        From
+        <input type="date" value={from} max={to} onChange={(e) => setFrom(e.target.value)} />
+        <span className="muted">to today</span>
+      </label>
+      <div className="stat-grid">
+        <div className="stat-card">
+          <span>GMV</span>
+          <strong>{rupees(s.gmv)}</strong>
+          <small>{s.activeBookings} paid bookings</small>
+        </div>
+        <div className="stat-card">
+          <span>Platform revenue</span>
+          <strong>{rupees(s.revenue)}</strong>
+          <small>
+            Commission {rupees(s.commission)} • Fees {rupees(s.fees)}
+          </small>
+        </div>
+        <div className="stat-card">
+          <span>Open disputes</span>
+          <strong>{s.openDisputes}</strong>
+          <small>Resolve within 72 hours</small>
+        </div>
+        <div className="stat-card">
+          <span>Vendors</span>
+          <strong>{s.vendorsByStatus.approved ?? 0} live</strong>
+          <small>{s.vendorsByStatus.pending ?? 0} waiting for KYC</small>
+        </div>
+      </div>
+
+      <div className="panel-box" style={{ marginBottom: 0 }}>
+        <h3 className="panel-title">GMV and revenue per day (₹)</h3>
+        {chartSeries.length === 0 ? (
+          <p className="muted">No paid bookings in this period.</p>
+        ) : (
+          <div className="chart-box">
+            <ResponsiveContainer width="100%" height={260}>
+              <LineChart data={chartSeries}>
+                <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
+                <XAxis dataKey="period" fontSize={11} />
+                <YAxis fontSize={11} />
+                <Tooltip />
+                <Legend />
+                <Line type="monotone" dataKey="GMV" stroke="#d97706" strokeWidth={2} dot={false} />
+                <Line type="monotone" dataKey="Revenue" stroke="#16a34a" strokeWidth={2} dot={false} />
+              </LineChart>
+            </ResponsiveContainer>
+          </div>
+        )}
+      </div>
+
+      <div className="panel-box" style={{ marginBottom: 0 }}>
+        <h3 className="panel-title">Top categories by rent (₹)</h3>
+        {chartTop.length === 0 ? (
+          <p className="muted">No category data yet.</p>
+        ) : (
+          <div className="chart-box">
+            <ResponsiveContainer width="100%" height={260}>
+              <BarChart data={chartTop}>
+                <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
+                <XAxis dataKey="name" fontSize={11} />
+                <YAxis fontSize={11} />
+                <Tooltip />
+                <Bar dataKey="Rent" fill="#d97706" radius={[4, 4, 0, 0]} />
+              </BarChart>
+            </ResponsiveContainer>
+          </div>
+        )}
+      </div>
+
+      <div className="panel-box" style={{ marginBottom: 0 }}>
+        <h3 className="panel-title">Bookings by status</h3>
+        <div className="chip-row">
+          {Object.entries(s.bookingsByStatus).map(([status, n]) => (
+            <span key={status} className="chip">
+              {statusLabel(status)}: <strong>{n}</strong>
+            </span>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function KycViewer({ vendor, onChanged }) {
+  const load = useCallback(() => api.get(`/admin/vendors/${vendor.id}/kyc`), [vendor.id]);
+  const kyc = useResource(load);
+  const action = useAction();
+
+  const verify = async (kind, verified) => {
+    const note = verified ? undefined : window.prompt('What is wrong with this document?') || undefined;
+    if (
+      await action.run(
+        () =>
+          api.patch(`/admin/vendors/${vendor.id}/kyc/${kind}`, {
+            verified,
+            note,
+          }),
+        verified ? `${kind} verified.` : `${kind} marked as not valid.`,
+      )
+    )
+      kyc.reload();
   };
 
-  const handleListingStatus = async (id, status) => {
-    try {
-      await apiFetch(`/admin/listings/${id}`, {
-        method: 'PATCH',
-        body: JSON.stringify({ status }),
-      });
-    } catch {
-      // Fallback
-    }
-    setPendingListings(pendingListings.map((l) => (l.id === id ? { ...l, status } : l)));
-  };
-
-  const resolveDispute = async (id) => {
-    const target = disputes.find((d) => d.id === id);
-    try {
-      await apiFetch(`/admin/disputes/${id}/resolve`, {
-        method: 'POST',
-        body: JSON.stringify({
-          vendorShare: target?.vendorShare || 0,
-          customerRefund: (target?.depositHeld || 0) - (target?.vendorShare || 0),
-        }),
-      });
-    } catch {
-      // Fallback
-    }
-    setDisputes(disputes.map((d) => (d.id === id ? { ...d, status: 'resolved' } : d)));
-  };
-
-  const releasePayout = async (bookingId) => {
-    try {
-      await apiFetch(`/admin/bookings/${bookingId}/release-payout`, { method: 'POST' });
-    } catch {
-      // Fallback
-    }
-    if (!setBookings) return;
-    setBookings(bookings.map((b) => (b.id === bookingId ? { ...b, status: 'completed', payoutReleased: true } : b)));
-  };
-
-  const handleSaveSettings = async () => {
-    try {
-      await apiFetch('/admin/settings', {
-        method: 'PATCH',
-        body: JSON.stringify(platformSettings),
-      });
-    } catch {
-      // Fallback
-    }
-    setSettingsSaved(true);
-    setTimeout(() => setSettingsSaved(false), 2000);
-  };
-
-  const handleAddCoupon = async (e) => {
-    e.preventDefault();
-    if (!newCoupon.code || !newCoupon.discount) return;
-    const formatted = { code: newCoupon.code.toUpperCase(), discount: newCoupon.discount, active: true };
-    try {
-      await apiFetch('/admin/coupons', {
-        method: 'POST',
-        body: JSON.stringify(formatted),
-      });
-    } catch {
-      // Fallback
-    }
-    setCoupons([...coupons, formatted]);
-    setNewCoupon({ code: '', discount: '' });
+  const setStatus = async (status) => {
+    const reason = status === 'approved' ? undefined : window.prompt('Reason (sent to the vendor)') || undefined;
+    if (
+      await action.run(() => api.patch(`/admin/vendors/${vendor.id}/status`, { status, reason }), `Vendor ${status}.`)
+    )
+      onChanged();
   };
 
   return (
-    <div>
-      <div className="panel-box" style={{ background: '#0f172a', color: '#fff' }}>
-        <h1 style={{ fontSize: '1.45rem', fontWeight: '800' }}>Admin Operations & Trust Center</h1>
-        <p style={{ fontSize: '0.8rem', color: '#94a3b8', marginTop: '0.2rem' }}>
-          Jaipur Pilot • KYC Verification, Listing Moderation, Escrow Disputes & Fee Controls
-        </p>
+    <div className="kyc-viewer">
+      <Feedback action={action} resource={kyc} />
+      {kyc.loading ? (
+        <Loading />
+      ) : (
+        kyc.data && (
+          <>
+            <small className="muted">
+              Document links expire in {Math.round(kyc.data.expiresInSeconds / 60)} minutes.
+            </small>
+            {kyc.data.docs.length === 0 && <p className="warn">No documents uploaded.</p>}
+            {kyc.data.docs.map((d) => (
+              <div key={d.kind} className="list-row">
+                <span style={{ flex: 1 }}>
+                  <FileText size={14} /> <strong>{statusLabel(d.kind)}</strong>{' '}
+                  {d.verified ? <span className="good">verified</span> : <span className="warn">not verified</span>}
+                  {d.note && <small className="muted"> — {d.note}</small>}
+                </span>
+                <a href={d.url} target="_blank" rel="noreferrer" className="btn-outline small">
+                  View
+                </a>
+                <button type="button" className="btn-outline small" onClick={() => verify(d.kind, true)}>
+                  <Check size={12} /> Valid
+                </button>
+                <button type="button" className="btn-danger-soft small" onClick={() => verify(d.kind, false)}>
+                  <X size={12} /> Invalid
+                </button>
+              </div>
+            ))}
+            {kyc.data.missingForApproval.length > 0 && (
+              <p className="warn small">Before approval: {kyc.data.missingForApproval.join(', ')}</p>
+            )}
+          </>
+        )
+      )}
+      <div className="action-row">
+        {vendor.status !== 'approved' && (
+          <button
+            type="button"
+            className="btn-primary"
+            disabled={kyc.data?.missingForApproval?.length > 0}
+            onClick={() => setStatus('approved')}
+          >
+            Approve vendor
+          </button>
+        )}
+        {vendor.status === 'pending' && (
+          <button type="button" className="btn-danger-soft" onClick={() => setStatus('rejected')}>
+            Reject
+          </button>
+        )}
+        {vendor.status === 'approved' && (
+          <button type="button" className="btn-danger-soft" onClick={() => setStatus('suspended')}>
+            Suspend
+          </button>
+        )}
       </div>
+    </div>
+  );
+}
 
-      <div className="stats-grid">
-        <div className="panel-box" style={{ marginBottom: 0 }}>
-          <p style={{ fontSize: '0.72rem', color: '#64748b', fontWeight: '700' }}>PILOT GMV (90 DAYS)</p>
-          <p style={{ fontSize: '1.6rem', fontWeight: '800' }}>₹1,84,500</p>
-        </div>
-        <div className="panel-box" style={{ marginBottom: 0 }}>
-          <p style={{ fontSize: '0.72rem', color: '#64748b', fontWeight: '700' }}>PLATFORM NET REVENUE</p>
-          <p style={{ fontSize: '1.6rem', fontWeight: '800', color: '#16a34a' }}>₹24,120</p>
-        </div>
-        <div className="panel-box" style={{ marginBottom: 0 }}>
-          <p style={{ fontSize: '0.72rem', color: '#64748b', fontWeight: '700' }}>OPEN DISPUTES</p>
-          <p style={{ fontSize: '1.6rem', fontWeight: '800', color: '#d97706' }}>
-            {disputes.filter((d) => d.status === 'open').length}
+function Vendors() {
+  const [status, setStatus] = useState('pending');
+  const [open, setOpen] = useState(null);
+  const load = useCallback(() => apiList('/admin/vendors', { query: { status, limit: 50 } }), [status]);
+  const vendors = useResource(load, { items: [], meta: {} });
+
+  return (
+    <div className="stack">
+      <select
+        className="full-select"
+        value={status}
+        onChange={(e) => setStatus(e.target.value)}
+        aria-label="Vendor status"
+      >
+        {['pending', 'approved', 'rejected', 'suspended'].map((s) => (
+          <option key={s} value={s}>
+            {statusLabel(s)}
+          </option>
+        ))}
+      </select>
+      <ErrorBanner error={vendors.error} onRetry={vendors.reload} />
+      {vendors.loading ? (
+        <Loading />
+      ) : vendors.data.items.length === 0 ? (
+        <Empty title="Nothing here">No vendors with this status.</Empty>
+      ) : (
+        vendors.data.items.map((v) => (
+          <div key={v.id} className="panel-box" style={{ marginBottom: 0 }}>
+            <div className="booking-head">
+              <div>
+                <h3>{v.businessName}</h3>
+                <p className="muted">
+                  {v.userId?.name} • {v.userId?.email} • {v.userId?.phone || 'no phone'}
+                </p>
+                <p className="small">
+                  {v.vendorType.map(statusLabel).join(', ')} • {v.address} • PAN {v.pan || '—'} • GSTIN {v.gstin || '—'}
+                </p>
+              </div>
+              <StatusPill status={v.status} />
+            </div>
+            <button type="button" className="btn-outline" onClick={() => setOpen(open === v.id ? null : v.id)}>
+              {open === v.id ? 'Hide KYC' : 'Review KYC'}
+            </button>
+            {open === v.id && <KycViewer vendor={v} onChanged={vendors.reload} />}
+          </div>
+        ))
+      )}
+    </div>
+  );
+}
+
+function Listings() {
+  const [status, setStatus] = useState('pending_review');
+  const action = useAction();
+  const load = useCallback(() => apiList('/admin/listings', { query: { status, limit: 50 } }), [status]);
+  const listings = useResource(load, { items: [], meta: {} });
+
+  const update = async (l, next) => {
+    const reason = next === 'rejected' ? window.prompt('Why is this listing rejected?') || undefined : undefined;
+    if (
+      await action.run(
+        () => api.patch(`/admin/listings/${l.id}/status`, { status: next, reason }),
+        `Listing ${statusLabel(next).toLowerCase()}.`,
+      )
+    )
+      listings.reload();
+  };
+
+  const feature = async (l) => {
+    const body = l.isFeatured ? { isFeatured: false } : { isFeatured: true, featuredUntil: daysFromToday(14) };
+    if (
+      await action.run(
+        () => api.patch(`/admin/listings/${l.id}/featured`, body),
+        l.isFeatured ? 'Removed from featured.' : 'Featured for 14 days.',
+      )
+    )
+      listings.reload();
+  };
+
+  return (
+    <div className="stack">
+      <select
+        className="full-select"
+        value={status}
+        onChange={(e) => setStatus(e.target.value)}
+        aria-label="Listing status"
+      >
+        {['pending_review', 'active', 'paused', 'rejected'].map((s) => (
+          <option key={s} value={s}>
+            {statusLabel(s)}
+          </option>
+        ))}
+      </select>
+      <Feedback action={action} resource={listings} />
+      {listings.loading ? (
+        <Loading />
+      ) : listings.data.items.length === 0 ? (
+        <Empty title="Nothing here">No listings with this status.</Empty>
+      ) : (
+        listings.data.items.map((l) => (
+          <div key={l.id} className="list-row">
+            <img src={imageOf(l)} alt={l.title} className="row-thumb" />
+            <span style={{ flex: 1 }}>
+              <strong>{l.title}</strong>
+              <br />
+              <small className="muted">
+                {l.vendorId?.businessName ?? ''}{' '}
+                {l.type === 'rental' ? `• ${rupees(l.pricePerDay)}/day` : `• from ${rupees(l.priceFrom)}`} •{' '}
+                {l.images?.length ?? 0} photos
+              </small>
+            </span>
+            {l.status === 'pending_review' && (
+              <>
+                <button type="button" className="btn-primary small" onClick={() => update(l, 'active')}>
+                  Approve
+                </button>
+                <button type="button" className="btn-danger-soft small" onClick={() => update(l, 'rejected')}>
+                  Reject
+                </button>
+              </>
+            )}
+            {l.status === 'active' && (
+              <>
+                <button type="button" className="btn-outline small" onClick={() => feature(l)}>
+                  {l.isFeatured ? 'Unfeature' : 'Feature'}
+                </button>
+                <button type="button" className="btn-danger-soft small" onClick={() => update(l, 'paused')}>
+                  Pause
+                </button>
+              </>
+            )}
+          </div>
+        ))
+      )}
+    </div>
+  );
+}
+
+function DisputeCard({ dispute, onDone, action }) {
+  const deposit = dispute.bookingId?.amounts?.deposit ?? 0;
+  const [vendorShare, setVendorShare] = useState(
+    String(dispute.claimAmount ? Math.min(dispute.claimAmount, deposit) / 100 : 0),
+  );
+  const vendorPaise = Math.min(deposit, toPaise(vendorShare || 0));
+  const b = dispute.bookingId;
+
+  const resolve = async (body, success) => {
+    if (await action.run(() => api.patch(`/admin/disputes/${dispute.id}/resolve`, body), success)) onDone();
+  };
+
+  return (
+    <div className="panel-box" style={{ marginBottom: 0 }}>
+      <div className="booking-head">
+        <div>
+          <span className="booking-no">{b?.bookingNo}</span>
+          <h3>{statusLabel(dispute.reason)}</h3>
+          <p className="muted">
+            {b?.customerId?.name} vs {b?.vendorId?.businessName} • {b && dateRange(b.startDate, b.endDate)}
+          </p>
+          {dispute.message && <p>“{dispute.message}”</p>}
+          <p className="small">
+            Deposit held {rupees(deposit)} • Claimed {rupees(dispute.claimAmount)} • Booking total{' '}
+            {rupees(b?.amounts?.total)}
           </p>
         </div>
+        <StatusPill status={dispute.status} />
       </div>
-
-      <div style={{ display: 'flex', gap: '0.5rem', overflowX: 'auto', marginBottom: '1.25rem' }}>
-        {[
-          { id: 'vendors', label: 'Vendor KYC Queue', icon: Store },
-          { id: 'listings', label: 'Listing Review', icon: Package },
-          { id: 'disputes', label: 'Dispute Resolution', icon: AlertTriangle },
-          { id: 'bookings', label: `All Bookings & Payouts (${bookings.length})`, icon: IndianRupee },
-          { id: 'settings', label: 'Fees & Coupons', icon: Settings },
-        ].map((tab) => {
-          const Icon = tab.icon;
-          const active = activeTab === tab.id;
-          return (
-            <button
-              key={tab.id}
-              type="button"
-              onClick={() => setActiveTab(tab.id)}
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: '0.4rem',
-                padding: '0.55rem 0.95rem',
-                borderRadius: '0.5rem',
-                border: active ? 'none' : '1px solid #e2e8f0',
-                background: active ? '#0f172a' : '#fff',
-                color: active ? '#f59e0b' : '#475569',
-                fontWeight: '700',
-                fontSize: '0.8rem',
-                cursor: 'pointer',
-                whiteSpace: 'nowrap',
-              }}
-            >
-              <Icon size={15} /> {tab.label}
-            </button>
-          );
-        })}
-      </div>
-
-      {activeTab === 'vendors' && (
-        <div className="panel-box">
-          <h2 style={{ fontSize: '1.1rem', fontWeight: '800', marginBottom: '0.75rem' }}>Vendor KYC Applications</h2>
-          <table className="data-table">
-            <thead>
-              <tr>
-                <th>Business Name</th>
-                <th>Area & Category</th>
-                <th>PAN / GSTIN</th>
-                <th>Status</th>
-                <th>Actions</th>
-              </tr>
-            </thead>
-            <tbody>
-              {vendors.map((v) => (
-                <tr key={v.id}>
-                  <td><strong>{v.name}</strong></td>
-                  <td>{v.area} • {v.type}</td>
-                  <td>{v.pan} / {v.gst}</td>
-                  <td style={{ fontWeight: '700', color: v.status === 'Approved' ? '#16a34a' : v.status === 'Rejected' ? '#dc2626' : '#d97706' }}>
-                    {v.status}
-                  </td>
-                  <td>
-                    <div style={{ display: 'flex', gap: '0.4rem' }}>
-                      <button type="button" onClick={() => handleVendorStatus(v.id, 'Approved')} className="btn-primary" style={{ padding: '0.3rem 0.65rem', fontSize: '0.74rem' }}>
-                        Approve
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleVendorStatus(v.id, 'Rejected')}
-                        style={{ background: '#fee2e2', color: '#991b1b', border: 'none', padding: '0.3rem 0.65rem', borderRadius: '0.35rem', fontSize: '0.74rem', fontWeight: '700', cursor: 'pointer' }}
-                      >
-                        Reject
-                      </button>
-                    </div>
-                  </td>
-                </tr>
+      {['deliveryPhotos', 'returnPhotos'].map((key) =>
+        b?.handover?.[key]?.length ? (
+          <div key={key} className="photo-strip">
+            <p>{key === 'deliveryPhotos' ? 'Delivery photos' : 'Return photos'}</p>
+            <div>
+              {b.handover[key].map((url) => (
+                <a key={url} href={url} target="_blank" rel="noreferrer">
+                  <img src={url} alt={key} />
+                </a>
               ))}
-            </tbody>
-          </table>
-        </div>
-      )}
-
-      {activeTab === 'listings' && (
-        <div className="panel-box">
-          <h2 style={{ fontSize: '1.1rem', fontWeight: '800', marginBottom: '0.75rem' }}>New Listing Photo & Price Review</h2>
-          <table className="data-table">
-            <thead>
-              <tr>
-                <th>Listing Title</th>
-                <th>Vendor</th>
-                <th>Rate / Deposit</th>
-                <th>Status</th>
-                <th>Decision</th>
-              </tr>
-            </thead>
-            <tbody>
-              {pendingListings.map((item) => (
-                <tr key={item.id}>
-                  <td><strong>{item.title}</strong></td>
-                  <td>{item.vendor}</td>
-                  <td>₹{item.price}/day • Dep ₹{item.deposit}</td>
-                  <td style={{ textTransform: 'capitalize', fontWeight: '700', color: item.status === 'active' ? '#16a34a' : item.status === 'rejected' ? '#dc2626' : '#d97706' }}>
-                    {item.status.replace('_', ' ')}
-                  </td>
-                  <td>
-                    <div style={{ display: 'flex', gap: '0.4rem' }}>
-                      <button type="button" onClick={() => handleListingStatus(item.id, 'active')} className="btn-primary" style={{ padding: '0.3rem 0.65rem', fontSize: '0.74rem' }}>
-                        Publish Live
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleListingStatus(item.id, 'rejected')}
-                        style={{ background: '#fee2e2', color: '#991b1b', border: 'none', padding: '0.3rem 0.65rem', borderRadius: '0.35rem', fontSize: '0.74rem', fontWeight: '700', cursor: 'pointer' }}
-                      >
-                        Reject
-                      </button>
-                    </div>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
-
-      {activeTab === 'disputes' && (
-        <div className="panel-box">
-          <h2 style={{ fontSize: '1.1rem', fontWeight: '800', marginBottom: '0.75rem' }}>Escrow Deposit Disputes</h2>
-          {disputes.map((d) => (
-            <div key={d.id} style={{ border: '1px solid #e2e8f0', borderRadius: '0.6rem', padding: '1rem', background: '#f8fafc', marginBottom: '0.75rem' }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.5rem', marginBottom: '0.75rem' }}>
-                <div>
-                  <span style={{ fontSize: '0.72rem', fontWeight: '700', background: '#fef3c7', color: '#92400e', padding: '0.15rem 0.5rem', borderRadius: '0.25rem' }}>
-                    {d.bookingNo}
-                  </span>
-                  <h3 style={{ fontSize: '0.95rem', fontWeight: '700', marginTop: '0.3rem' }}>{d.reason}</h3>
-                  <p style={{ fontSize: '0.78rem', color: '#64748b' }}>
-                    Customer: {d.customer} vs Vendor: {d.vendor} • Deposit Held: <strong>₹{d.depositHeld}</strong> • Claimed: <strong>₹{d.claimedAmount}</strong>
-                  </p>
-                </div>
-                <span style={{ height: 'fit-content', padding: '0.25rem 0.65rem', borderRadius: '9999px', fontSize: '0.72rem', fontWeight: '700', background: d.status === 'resolved' ? '#dcfce7' : '#fee2e2', color: d.status === 'resolved' ? '#166534' : '#991b1b', textTransform: 'uppercase' }}>
-                  {d.status}
-                </span>
-              </div>
-
-              {d.status === 'open' ? (
-                <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '0.75rem', fontSize: '0.8rem' }}>
-                  <label style={{ fontWeight: '600' }}>
-                    Award Vendor Share (₹):{' '}
-                    <input
-                      type="number"
-                      min={0}
-                      max={d.depositHeld}
-                      value={d.vendorShare}
-                      onChange={(e) =>
-                        setDisputes(
-                          disputes.map((item) =>
-                            item.id === d.id ? { ...item, vendorShare: Math.min(d.depositHeld, Math.max(0, Number(e.target.value))) } : item
-                          )
-                        )
-                      }
-                      style={{ width: '90px', padding: '0.35rem', borderRadius: '0.35rem', border: '1px solid #cbd5e1' }}
-                    />
-                  </label>
-                  <span style={{ color: '#475569' }}>
-                    Customer Refund: <strong>₹{d.depositHeld - d.vendorShare}</strong>
-                  </span>
-                  <button type="button" onClick={() => resolveDispute(d.id)} className="btn-primary" style={{ fontSize: '0.78rem', padding: '0.4rem 0.85rem' }}>
-                    Execute Deposit Split
-                  </button>
-                </div>
-              ) : (
-                <p style={{ fontSize: '0.8rem', color: '#166534', fontWeight: '700' }}>
-                  ✓ Resolved: ₹{d.vendorShare} released to vendor, ₹{d.depositHeld - d.vendorShare} refunded to customer.
-                </p>
-              )}
             </div>
-          ))}
+          </div>
+        ) : null,
+      )}
+      {dispute.evidence?.length > 0 && <p className="small">{dispute.evidence.length} evidence files attached</p>}
+      {dispute.status === 'open' && (
+        <div className="inline-form">
+          <label>
+            Vendor gets (₹ from deposit)
+            <input
+              type="number"
+              min={0}
+              max={deposit / 100}
+              value={vendorShare}
+              onChange={(e) => setVendorShare(e.target.value)}
+            />
+          </label>
+          <span className="muted">Customer gets {rupees(deposit - vendorPaise)}</span>
+          <button
+            type="button"
+            className="btn-primary"
+            onClick={() =>
+              resolve(
+                {
+                  vendorShare: vendorPaise,
+                  customerShare: deposit - vendorPaise,
+                },
+                'Dispute resolved and deposit split.',
+              )
+            }
+          >
+            Split deposit
+          </button>
+          <button
+            type="button"
+            className="btn-danger-soft"
+            onClick={() => resolve({ refundAll: true }, 'Customer fully refunded.')}
+          >
+            Refund customer in full
+          </button>
         </div>
       )}
+    </div>
+  );
+}
 
-      {activeTab === 'bookings' && (
-        <div className="panel-box">
-          <h2 style={{ fontSize: '1.1rem', fontWeight: '800', marginBottom: '0.75rem' }}>All Platform Bookings & Escrow Releases</h2>
+function Disputes() {
+  const [status, setStatus] = useState('open');
+  const action = useAction();
+  const load = useCallback(() => apiList('/admin/disputes', { query: { status, limit: 50 } }), [status]);
+  const disputes = useResource(load, { items: [], meta: {} });
+  return (
+    <div className="stack">
+      <select
+        className="full-select"
+        value={status}
+        onChange={(e) => setStatus(e.target.value)}
+        aria-label="Dispute status"
+      >
+        <option value="open">Open</option>
+        <option value="resolved">Resolved</option>
+      </select>
+      <Feedback action={action} resource={disputes} />
+      {disputes.loading ? (
+        <Loading />
+      ) : disputes.data.items.length === 0 ? (
+        <Empty title="No disputes">Nothing to resolve right now.</Empty>
+      ) : (
+        disputes.data.items.map((d) => <DisputeCard key={d.id} dispute={d} onDone={disputes.reload} action={action} />)
+      )}
+    </div>
+  );
+}
+
+function Bookings() {
+  const [status, setStatus] = useState('');
+  const [opsOnly, setOpsOnly] = useState(false);
+  const action = useAction();
+  const load = useCallback(
+    () =>
+      apiList('/admin/bookings', {
+        query: {
+          limit: 50,
+          ...(status ? { status } : {}),
+          ...(opsOnly ? { opsCheck: 'pending' } : {}),
+        },
+      }),
+    [status, opsOnly],
+  );
+  const bookings = useResource(load, { items: [], meta: {} });
+
+  const opsCheck = async (b) => {
+    const note = window.prompt('Ops check note (called vendor, confirmed stock, etc.)') || undefined;
+    if (await action.run(() => api.post(`/admin/bookings/${b.id}/ops-check`, { note }), 'Ops check recorded.'))
+      bookings.reload();
+  };
+
+  return (
+    <div className="stack">
+      <div className="inline-form">
+        <select value={status} onChange={(e) => setStatus(e.target.value)} aria-label="Booking status">
+          <option value="">All statuses</option>
+          {[
+            'awaiting_payment',
+            'pending_vendor',
+            'confirmed',
+            'delivered',
+            'in_use',
+            'returned',
+            'disputed',
+            'completed',
+            'cancelled',
+          ].map((s) => (
+            <option key={s} value={s}>
+              {statusLabel(s)}
+            </option>
+          ))}
+        </select>
+        <label className="consent">
+          <input type="checkbox" checked={opsOnly} onChange={(e) => setOpsOnly(e.target.checked)} /> Needs ops check
+          (new vendors)
+        </label>
+      </div>
+      <Feedback action={action} resource={bookings} />
+      {bookings.loading ? (
+        <Loading />
+      ) : (
+        <div className="table-wrap">
           <table className="data-table">
             <thead>
               <tr>
-                <th>Order No</th>
+                <th>Booking</th>
                 <th>Customer</th>
-                <th>Items</th>
+                <th>Vendor</th>
+                <th>Dates</th>
                 <th>Total</th>
                 <th>Status</th>
-                <th>Escrow Action</th>
+                <th />
               </tr>
             </thead>
             <tbody>
-              {bookings.map((b) => (
+              {bookings.data.items.map((b) => (
                 <tr key={b.id}>
-                  <td><strong>{b.bookingNo}</strong></td>
-                  <td>{b.customerName}</td>
-                  <td>{b.title}</td>
-                  <td>₹{b.total}</td>
-                  <td style={{ textTransform: 'uppercase', fontWeight: '700', fontSize: '0.74rem' }}>{b.status}</td>
                   <td>
-                    {b.payoutReleased || b.status === 'completed' ? (
-                      <span style={{ color: '#16a34a', fontWeight: '700', fontSize: '0.78rem' }}>Payout Released</span>
-                    ) : (
-                      <button type="button" onClick={() => releasePayout(b.id)} className="btn-dark" style={{ padding: '0.35rem 0.65rem', fontSize: '0.74rem' }}>
-                        Release Payout
+                    <strong>{b.bookingNo}</strong>
+                    <br />
+                    <small className="muted">{itemsTitle(b)}</small>
+                  </td>
+                  <td>{b.customerId?.name}</td>
+                  <td>{b.vendorId?.businessName}</td>
+                  <td>{dateRange(b.startDate, b.endDate)}</td>
+                  <td>{rupees(b.amounts?.total)}</td>
+                  <td>
+                    <StatusPill status={b.status} />
+                  </td>
+                  <td>
+                    {b.opsCheck?.required && !b.opsCheck?.doneAt && (
+                      <button type="button" className="btn-outline small" onClick={() => opsCheck(b)}>
+                        Ops check
+                      </button>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          {bookings.data.items.length === 0 && <p className="muted">No bookings.</p>}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function Payouts() {
+  const [status, setStatus] = useState('pending');
+  const action = useAction();
+  const load = useCallback(() => apiList('/admin/payouts', { query: { status, limit: 50 } }), [status]);
+  const payouts = useResource(load, { items: [], meta: {} });
+
+  const release = async (p) => {
+    if (
+      await action.run(
+        () => api.post(`/admin/payouts/${p.bookingId?.id || p.bookingId?._id}/release`),
+        'Payout released to the vendor.',
+      )
+    )
+      payouts.reload();
+  };
+
+  return (
+    <div className="stack">
+      <select
+        className="full-select"
+        value={status}
+        onChange={(e) => setStatus(e.target.value)}
+        aria-label="Payout status"
+      >
+        <option value="pending">Waiting to be released</option>
+        <option value="released">Released</option>
+      </select>
+      <Feedback action={action} resource={payouts} />
+      {payouts.loading ? (
+        <Loading />
+      ) : payouts.data.items.length === 0 ? (
+        <Empty title="No payouts">Nothing in this list.</Empty>
+      ) : (
+        payouts.data.items.map((p) => (
+          <div key={p.id} className="list-row">
+            <span style={{ flex: 1 }}>
+              <strong>{p.vendorId?.businessName}</strong> • {p.bookingId?.bookingNo} • {statusLabel(p.stage)}
+              <br />
+              <small className="muted">
+                {p.vendorId?.payout?.upiId || 'No UPI on file'} • booking {statusLabel(p.bookingId?.status || '')} •{' '}
+                {shortDate(p.createdAt)}
+              </small>
+            </span>
+            <strong>{rupees(p.amount)}</strong>
+            {status === 'pending' && (
+              <button type="button" className="btn-primary small" onClick={() => release(p)}>
+                Release
+              </button>
+            )}
+          </div>
+        ))
+      )}
+    </div>
+  );
+}
+
+const NEW_COUPON = {
+  code: '',
+  description: '',
+  type: 'percent',
+  value: 10,
+  maxDiscount: '',
+  minOrder: '',
+  validTo: '',
+  usageLimit: '',
+};
+
+function Coupons() {
+  const [form, setForm] = useState(NEW_COUPON);
+  const action = useAction();
+  const load = useCallback(() => apiList('/admin/coupons', { query: { limit: 100 } }), []);
+  const coupons = useResource(load, { items: [], meta: {} });
+  const set = (key) => (e) => setForm({ ...form, [key]: e.target.value });
+
+  const create = async (e) => {
+    e.preventDefault();
+    const body = {
+      code: form.code,
+      description: form.description || undefined,
+      type: form.type,
+      value: form.type === 'flat' ? toPaise(form.value) : Number(form.value),
+      maxDiscount: form.maxDiscount ? toPaise(form.maxDiscount) : undefined,
+      minOrder: form.minOrder ? toPaise(form.minOrder) : undefined,
+      validTo: form.validTo || undefined,
+      usageLimit: form.usageLimit ? Number(form.usageLimit) : undefined,
+    };
+    if (await action.run(() => api.post('/admin/coupons', body), `Coupon ${form.code.toUpperCase()} created.`)) {
+      setForm(NEW_COUPON);
+      coupons.reload();
+    }
+  };
+
+  const deactivate = async (c) => {
+    if (await action.run(() => api.delete(`/admin/coupons/${c.id}`), `${c.code} switched off.`)) coupons.reload();
+  };
+
+  return (
+    <div className="stack">
+      <form onSubmit={create} className="panel-box form-grid" style={{ marginBottom: 0 }}>
+        <label>
+          Code
+          <input required pattern="[A-Za-z0-9]{3,20}" value={form.code} onChange={set('code')} placeholder="DIWALI10" />
+        </label>
+        <label>
+          Type
+          <select value={form.type} onChange={set('type')}>
+            <option value="percent">Percent off</option>
+            <option value="flat">Flat ₹ off</option>
+          </select>
+        </label>
+        <label>
+          {form.type === 'percent' ? 'Percent' : 'Amount (₹)'}
+          <input
+            type="number"
+            min={1}
+            max={form.type === 'percent' ? 100 : undefined}
+            required
+            value={form.value}
+            onChange={set('value')}
+          />
+        </label>
+        <label>
+          Max discount (₹)
+          <input type="number" min={0} value={form.maxDiscount} onChange={set('maxDiscount')} />
+        </label>
+        <label>
+          Minimum order (₹)
+          <input type="number" min={0} value={form.minOrder} onChange={set('minOrder')} />
+        </label>
+        <label>
+          Valid until
+          <input type="date" value={form.validTo} onChange={set('validTo')} />
+        </label>
+        <label>
+          Total uses
+          <input type="number" min={1} value={form.usageLimit} onChange={set('usageLimit')} />
+        </label>
+        <label>
+          Description
+          <input value={form.description} onChange={set('description')} />
+        </label>
+        <button type="submit" className="btn-primary span-2">
+          Create coupon
+        </button>
+      </form>
+      <Feedback action={action} resource={coupons} />
+      {coupons.data.items.map((c) => (
+        <div key={c.id} className="list-row">
+          <span style={{ flex: 1 }}>
+            <strong>{c.code}</strong> — {c.type === 'percent' ? `${c.value}% off` : `${rupees(c.value)} off`}
+            {c.maxDiscount ? ` (max ${rupees(c.maxDiscount)})` : ''}
+            <br />
+            <small className="muted">
+              Used {c.usedCount ?? 0}
+              {c.usageLimit ? `/${c.usageLimit}` : ''} {c.validTo ? `• until ${shortDate(c.validTo)}` : ''}{' '}
+              {c.minOrder ? `• min ${rupees(c.minOrder)}` : ''}
+            </small>
+          </span>
+          <StatusPill status={c.isActive ? 'active' : 'paused'} />
+          {c.isActive && (
+            <button type="button" className="btn-danger-soft small" onClick={() => deactivate(c)}>
+              Switch off
+            </button>
+          )}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function UsersTab() {
+  const [q, setQ] = useState('');
+  const [search, setSearch] = useState('');
+  const [role, setRole] = useState('');
+  const action = useAction();
+  const load = useCallback(
+    () =>
+      apiList('/admin/users', {
+        query: {
+          limit: 50,
+          ...(search ? { q: search } : {}),
+          ...(role ? { role } : {}),
+        },
+      }),
+    [search, role],
+  );
+  const users = useResource(load, { items: [], meta: {} });
+
+  const toggle = async (u) => {
+    const reason = !u.isBlocked ? window.prompt('Why block this user?') || undefined : undefined;
+    if (
+      await action.run(
+        () =>
+          api.patch(`/admin/users/${u.id}/status`, {
+            isBlocked: !u.isBlocked,
+            reason,
+          }),
+        u.isBlocked ? 'User unblocked.' : 'User blocked and signed out.',
+      )
+    )
+      users.reload();
+  };
+
+  return (
+    <div className="stack">
+      <form
+        className="inline-form"
+        onSubmit={(e) => {
+          e.preventDefault();
+          setSearch(q.trim());
+        }}
+      >
+        <input
+          value={q}
+          onChange={(e) => setQ(e.target.value)}
+          placeholder="Name, email or phone"
+          aria-label="Search users"
+        />
+        <select value={role} onChange={(e) => setRole(e.target.value)} aria-label="Role">
+          <option value="">All roles</option>
+          <option value="customer">Customers</option>
+          <option value="vendor">Vendors</option>
+          <option value="admin">Admins</option>
+        </select>
+        <button type="submit" className="btn-dark">
+          Search
+        </button>
+      </form>
+      <Feedback action={action} resource={users} />
+      {users.loading ? (
+        <Loading />
+      ) : (
+        <div className="table-wrap">
+          <table className="data-table">
+            <thead>
+              <tr>
+                <th>Name</th>
+                <th>Email</th>
+                <th>Phone</th>
+                <th>Role</th>
+                <th>Credit</th>
+                <th>Joined</th>
+                <th />
+              </tr>
+            </thead>
+            <tbody>
+              {users.data.items.map((u) => (
+                <tr key={u.id}>
+                  <td>{u.name}</td>
+                  <td>{u.email}</td>
+                  <td>{u.phone || '—'}</td>
+                  <td>{u.role}</td>
+                  <td>{rupees(u.creditBalance)}</td>
+                  <td>{shortDate(u.createdAt)}</td>
+                  <td>
+                    {u.role !== 'admin' && (
+                      <button
+                        type="button"
+                        className={u.isBlocked ? 'btn-outline small' : 'btn-danger-soft small'}
+                        onClick={() => toggle(u)}
+                      >
+                        {u.isBlocked ? 'Unblock' : 'Block'}
                       </button>
                     )}
                   </td>
@@ -418,77 +935,153 @@ export default function AdminPage({ bookings = [], setBookings }) {
           </table>
         </div>
       )}
+    </div>
+  );
+}
 
-      {activeTab === 'settings' && (
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: '1.5rem' }}>
-          <div className="panel-box">
-            <h2 style={{ fontSize: '1.05rem', fontWeight: '800', marginBottom: '0.75rem' }}>Platform Commission & Fee Rules</h2>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem', fontSize: '0.82rem' }}>
-              <label style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                <span>Rental Commission (%)</span>
-                <input
-                  type="number"
-                  value={platformSettings.rentalCommission}
-                  onChange={(e) => setPlatformSettings({ ...platformSettings, rentalCommission: Number(e.target.value) })}
-                  style={{ width: '80px', padding: '0.4rem', borderRadius: '0.35rem', border: '1px solid #cbd5e1' }}
-                />
-              </label>
-              <label style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                <span>Service Commission (%)</span>
-                <input
-                  type="number"
-                  value={platformSettings.serviceCommission}
-                  onChange={(e) => setPlatformSettings({ ...platformSettings, serviceCommission: Number(e.target.value) })}
-                  style={{ width: '80px', padding: '0.4rem', borderRadius: '0.35rem', border: '1px solid #cbd5e1' }}
-                />
-              </label>
-              <label style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                <span>Damage Protection Fee (%)</span>
-                <input
-                  type="number"
-                  value={platformSettings.protectionFeePct}
-                  onChange={(e) => setPlatformSettings({ ...platformSettings, protectionFeePct: Number(e.target.value) })}
-                  style={{ width: '80px', padding: '0.4rem', borderRadius: '0.35rem', border: '1px solid #cbd5e1' }}
-                />
-              </label>
-              <button
-                type="button"
-                onClick={handleSaveSettings}
-                className="btn-primary"
-                style={{ justifyContent: 'center', marginTop: '0.4rem' }}
-              >
-                {settingsSaved ? '✓ Settings Saved' : 'Save Platform Rules'}
-              </button>
-            </div>
-          </div>
+function toForm(s) {
+  return Object.fromEntries([
+    ...RATE_KEYS.map((k) => [k, String(Math.round((s[k] ?? 0) * 10000) / 100)]),
+    ...MONEY_KEYS.map((k) => [k, String((s[k] ?? 0) / 100)]),
+    ...COUNT_KEYS.map((k) => [k, String(s[k] ?? 0)]),
+  ]);
+}
 
-          <div className="panel-box">
-            <h2 style={{ fontSize: '1.05rem', fontWeight: '800', marginBottom: '0.75rem' }}>Promo Coupons</h2>
-            <form onSubmit={handleAddCoupon} style={{ display: 'flex', gap: '0.4rem', marginBottom: '0.85rem' }}>
-              <input
-                placeholder="Code (e.g. DIWALI15)"
-                value={newCoupon.code}
-                onChange={(e) => setNewCoupon({ ...newCoupon, code: e.target.value })}
-                style={{ width: '125px', padding: '0.45rem', borderRadius: '0.35rem', border: '1px solid #cbd5e1', fontSize: '0.78rem' }}
-              />
-              <input
-                placeholder="Offer description"
-                value={newCoupon.discount}
-                onChange={(e) => setNewCoupon({ ...newCoupon, discount: e.target.value })}
-                style={{ flex: 1, padding: '0.45rem', borderRadius: '0.35rem', border: '1px solid #cbd5e1', fontSize: '0.78rem' }}
-              />
-              <button type="submit" className="btn-dark" style={{ padding: '0.45rem 0.75rem', fontSize: '0.78rem' }}>Add</button>
-            </form>
+function SettingsForm({ initial, onSaved }) {
+  const [form, setForm] = useState(() => toForm(initial));
+  const action = useAction();
 
-            {coupons.map((c) => (
-              <div key={c.code} style={{ display: 'flex', justifyContent: 'space-between', padding: '0.55rem 0', borderBottom: '1px solid #f1f5f9', fontSize: '0.8rem' }}>
-                <span><strong>{c.code}</strong> — {c.discount}</span>
-                <span style={{ color: '#16a34a', fontWeight: '700' }}>Active</span>
-              </div>
-            ))}
-          </div>
+  const save = async (e) => {
+    e.preventDefault();
+    const body = Object.fromEntries([
+      ...RATE_KEYS.map((k) => [k, Number(form[k]) / 100]),
+      ...MONEY_KEYS.map((k) => [k, toPaise(form[k])]),
+      ...COUNT_KEYS.map((k) => [k, Number(form[k])]),
+    ]);
+    if (await action.run(() => api.patch('/admin/settings', body), 'Settings saved. New bookings use them right away.'))
+      onSaved();
+  };
+
+  const reset = async () => {
+    if (!window.confirm('Restore all platform settings to the defaults?')) return;
+    if (await action.run(() => api.post('/admin/settings/reset'), 'Settings restored to defaults.')) onSaved();
+  };
+
+  const field = (k, suffix) => (
+    <label key={k}>
+      {humanize(k)} {suffix}
+      <input
+        type="number"
+        step="any"
+        min={0}
+        value={form[k]}
+        onChange={(e) => setForm({ ...form, [k]: e.target.value })}
+      />
+    </label>
+  );
+
+  return (
+    <form onSubmit={save} className="panel-box" style={{ marginBottom: 0 }}>
+      <Feedback action={action} />
+      <h3 className="panel-title">Rates (%)</h3>
+      <div className="form-grid-3">{RATE_KEYS.map((k) => field(k, '(%)'))}</div>
+      <h3 className="panel-title" style={{ marginTop: '1rem' }}>
+        Amounts (₹)
+      </h3>
+      <div className="form-grid-3">{MONEY_KEYS.map((k) => field(k, '(₹)'))}</div>
+      <h3 className="panel-title" style={{ marginTop: '1rem' }}>
+        Rules
+      </h3>
+      <div className="form-grid-3">{COUNT_KEYS.map((k) => field(k, ''))}</div>
+      <div className="action-row">
+        <button type="submit" className="btn-primary">
+          Save settings
+        </button>
+        <button type="button" className="btn-outline" onClick={reset}>
+          Restore defaults
+        </button>
+      </div>
+    </form>
+  );
+}
+
+function SettingsTab() {
+  const load = useCallback(() => api.get('/admin/settings'), []);
+  const settings = useResource(load);
+  if (settings.loading) return <Loading />;
+  if (settings.error) return <ErrorBanner error={settings.error} onRetry={settings.reload} />;
+  return <SettingsForm key={JSON.stringify(settings.data)} initial={settings.data} onSaved={settings.reload} />;
+}
+
+function Audit() {
+  const load = useCallback(() => apiList('/admin/audit-logs', { query: { limit: 50 } }), []);
+  const logs = useResource(load, { items: [], meta: {} });
+  if (logs.loading) return <Loading />;
+  return (
+    <div className="table-wrap">
+      <ErrorBanner error={logs.error} onRetry={logs.reload} />
+      <table className="data-table">
+        <thead>
+          <tr>
+            <th>When</th>
+            <th>Action</th>
+            <th>Target</th>
+            <th>By</th>
+          </tr>
+        </thead>
+        <tbody>
+          {logs.data.items.map((l) => (
+            <tr key={l.id}>
+              <td>{new Date(l.createdAt).toLocaleString('en-IN')}</td>
+              <td>{l.action}</td>
+              <td>
+                {l.targetType} {String(l.targetId ?? '').slice(-6)}
+              </td>
+              <td>{l.actorId?.name || String(l.actorId ?? '').slice(-6)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+const VIEWS = {
+  reports: Reports,
+  vendors: Vendors,
+  listings: Listings,
+  disputes: Disputes,
+  bookings: Bookings,
+  payouts: Payouts,
+  coupons: Coupons,
+  users: UsersTab,
+  settings: SettingsTab,
+  audit: Audit,
+};
+
+export default function AdminPage() {
+  const [tab, setTab] = useState('reports');
+  const View = VIEWS[tab];
+  return (
+    <div className="stack">
+      <div className="panel-box" style={{ marginBottom: 0 }}>
+        <h1 className="panel-title big">Utsav Rent admin</h1>
+        <div className="segmented wrap" role="tablist">
+          {TABS.map(({ id, label, icon: Icon }) => (
+            <button
+              key={id}
+              type="button"
+              role="tab"
+              aria-selected={tab === id}
+              className={tab === id ? 'active' : ''}
+              onClick={() => setTab(id)}
+            >
+              <Icon size={14} /> {label}
+            </button>
+          ))}
         </div>
-      )}
+      </div>
+      <View />
     </div>
   );
 }
