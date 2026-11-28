@@ -30,7 +30,11 @@ export function priceBooking({
       );
     }
     if (qty > listing.quantity) {
-      throw new AppError(400, 'QTY_TOO_HIGH', `Only ${listing.quantity} units of ${listing.title} exist`);
+      throw new AppError(
+        400,
+        'QTY_TOO_HIGH',
+        `Only ${listing.quantity} ${listing.quantity === 1 ? 'unit' : 'units'} of ${listing.title} ${listing.quantity === 1 ? 'exists' : 'exist'}`,
+      );
     }
     const pricePerDay = unitPriceFor(listing, qty);
     const lineTotal = pricePerDay * qty * days;

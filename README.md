@@ -216,6 +216,8 @@ The API runs on `http://localhost:5000`, the app on `http://localhost:5173`, and
 | End to end | Playwright (Chromium) | Search, cart and pay, vendor accept, delivery and return photos, damage claim, dispute with evidence, admin decision and review; vendor sign-up, KYC review and approval, listing create, edit and approval; every admin tab; role checks | `cd client && npx playwright install chromium && npm run e2e` |
 | Load | k6 | Search and cart pricing ramping to 5x peak, with p95 targets of 1.5 s for search and 2 s for cart | `cd server && npm run e2e:server`, then `k6 run load/search-and-checkout.k6.js` |
 
+Last load run (k6 v2.4, local machine, 250 virtual users at peak for 2 minutes): 11,738 requests, 0 failed, search p95 12 ms, cart pricing p95 31 ms. Render's free tier is slower, so treat these as the code's ceiling, not production numbers.
+
 `npm run e2e:server` starts the API on port 5055 with a throwaway in-memory database, the demo seed, the fake payment gateway and local file storage, so end-to-end and load tests never touch Atlas, Razorpay or Cloudinary. Set `E2E_API_RATE_LIMIT=100000` for load runs so the per-IP limit does not cap the test.
 
 ## Contributing
