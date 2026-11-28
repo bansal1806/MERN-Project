@@ -227,6 +227,10 @@ describe('reviews', () => {
       .send({ bookingId: s.serviceBookingId, rating: 4, text: 'Great tent' })
       .expect(201);
     expect(done.body.data.vendorRating).toEqual({ ratingAvg: 4, ratingCount: 1 });
+    const one = await api.get(`/api/v1/bookings/${s.serviceBookingId}`).set('Cookie', m.customer).expect(200);
+    expect(one.body.data.reviewed).toBe(true);
+    const mine = await api.get('/api/v1/bookings').set('Cookie', m.customer).expect(200);
+    expect(mine.body.data.find((b) => b.id === s.serviceBookingId).reviewed).toBe(true);
     await api
       .post('/api/v1/reviews')
       .set('Cookie', m.customer)
