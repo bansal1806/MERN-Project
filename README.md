@@ -20,7 +20,6 @@ The API runs on Render's free tier, which sleeps when idle, so the first request
 |---|---|
 | Shourya Bansal | Backend API: auth, catalogue, bookings, payments, uploads, real-time, admin, jobs, tests, CI |
 | Mahim | Frontend: React screens for customers, vendors and admins |
-| _Third member_ | _Fill in_ |
 
 ## Demo logins
 
