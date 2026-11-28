@@ -18,7 +18,7 @@ import { startNotifications } from './services/notify.js';
 
 const app = express();
 
-app.set('trust proxy', 1);
+app.set('trust proxy', env.TRUST_PROXY_HOPS);
 
 let openApi = null;
 const getOpenApi = () => (openApi ??= buildOpenApi(app));

@@ -12,7 +12,9 @@ services:
       - key: NODE_ENV
         value: production
       - key: NODE_VERSION
-        value: 20
+        value: 22
+      - key: TRUST_PROXY_HOPS
+        value: 2
       - key: MONGODB_URI
         sync: false
       - key: CLIENT_URL
