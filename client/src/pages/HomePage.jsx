@@ -1,113 +1,72 @@
-import React, { useState, useEffect } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { useAuth } from '../context/AuthContext';
-import { apiFetch } from '../services/api';
-import { Search, Calendar, ArrowRight, MapPin, ShoppingCart, Check } from 'lucide-react';
+import { Search, Calendar, MapPin, ShoppingCart, Check, Star } from 'lucide-react';
+import { useAuth } from '../hooks/useAuth';
+import { useCart } from '../hooks/useCart';
+import { useResource } from '../hooks/useResource';
+import { api, apiList } from '../services/api';
+import { imageOf, rupees } from '../utils/format';
+import { JAIPUR_CENTER } from '../utils/constants';
+import { Empty, ErrorBanner, Loading } from '../components/Feedback';
 
-const CATEGORIES = [
-  { id: 'cat_1', name: 'Backdrops & Mandaps', icon: '🌸' },
-  { id: 'cat_2', name: 'Lighting & Sound', icon: '💡' },
-  { id: 'cat_3', name: 'Tents & Seating', icon: '⛺' },
-  { id: 'cat_4', name: 'Catering Equipment', icon: '🍲' },
-];
-
-const FALLBACK_LISTINGS = [
-  {
-    id: 'lst_101',
-    title: 'Traditional Marigold & Rose Backdrop Set',
-    category: 'Backdrops & Mandaps',
-    pricePerDay: 2500,
-    depositPerUnit: 1500,
-    distanceKm: 3.2,
-    image: 'https://images.unsplash.com/photo-1519741497674-611481863552?auto=format&fit=crop&w=600&q=80',
-    description: 'Grand marigold and rose floral backdrop ideal for Mehendi & Sangeet functions.',
-  },
-  {
-    id: 'lst_201',
-    title: '40 PAR LED RGB Stage Lights Package',
-    category: 'Lighting & Sound',
-    pricePerDay: 4500,
-    depositPerUnit: 3000,
-    distanceKm: 5.1,
-    image: 'https://images.unsplash.com/photo-1516450360452-9312f5e86fc7?auto=format&fit=crop&w=600&q=80',
-    description: 'High intensity PAR lights with DMX controller and cables for stage setup.',
-  },
-  {
-    id: 'lst_301',
-    title: 'Royal Velvet Maharaja Chairs (Pair)',
-    category: 'Tents & Seating',
-    pricePerDay: 1800,
-    depositPerUnit: 1000,
-    distanceKm: 3.2,
-    image: 'https://images.unsplash.com/photo-1586023492125-27b2c045efd7?auto=format&fit=crop&w=600&q=80',
-    description: 'Handcrafted wooden frame with red velvet cushion for bride and groom seating.',
-  },
-  {
-    id: 'lst_401',
-    title: 'Copper Chafing Dish Buffet Set (6 Units)',
-    category: 'Catering Equipment',
-    pricePerDay: 2200,
-    depositPerUnit: 1200,
-    distanceKm: 4.0,
-    image: 'https://images.unsplash.com/photo-1555244162-803834f70033?auto=format&fit=crop&w=600&q=80',
-    description: 'Hammered copper buffet warmers with fuel holders and serving ladles.',
-  },
-];
-
-export default function HomePage({ addToCart }) {
+export default function HomePage() {
   const { user } = useAuth();
-  const [listings, setListings] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [selectedCategory, setSelectedCategory] = useState('');
+  const { addItem } = useCart();
+  const [category, setCategory] = useState('');
   const [searchTerm, setSearchTerm] = useState('');
+  const [query, setQuery] = useState('');
+  const [dates, setDates] = useState({ startDate: '', endDate: '' });
+  const [sort, setSort] = useState('distance');
   const [addedId, setAddedId] = useState(null);
 
   useEffect(() => {
-    const loadListings = async () => {
-      setLoading(true);
-      try {
-        const data = await apiFetch('/listings');
-        const raw = Array.isArray(data) ? data : data.listings || [];
-        if (raw.length > 0) {
-          setListings(
-            raw.map((item) => ({
-              ...item,
-              id: item._id || item.id,
-              image: item.images?.[0] || item.image || FALLBACK_LISTINGS[0].image,
-              distanceKm: item.distanceKm ?? 3.5,
-            }))
-          );
-        } else {
-          setListings(FALLBACK_LISTINGS);
-        }
-      } catch {
-        setListings(FALLBACK_LISTINGS);
-      } finally {
-        setLoading(false);
-      }
-    };
+    const timer = setTimeout(() => setQuery(searchTerm.trim()), 350);
+    return () => clearTimeout(timer);
+  }, [searchTerm]);
 
-    loadListings();
-  }, []);
+  const home = user?.addresses?.find((a) => a.location)?.location?.coordinates;
+  const lng = home ? home[0] : JAIPUR_CENTER.lng;
+  const lat = home ? home[1] : JAIPUR_CENTER.lat;
 
-  const filteredListings = listings.filter((item) => {
-    const matchesCat = !selectedCategory || item.category === selectedCategory;
-    const matchesSearch = item.title?.toLowerCase().includes(searchTerm.toLowerCase());
-    return matchesCat && matchesSearch;
-  });
+  const loadCategories = useCallback(() => api.get('/categories'), []);
+  const categories = useResource(loadCategories, []);
+
+  const hasDates = Boolean(dates.startDate && dates.endDate);
+  const loadListings = useCallback(
+    () =>
+      apiList('/listings', {
+        query: {
+          q: query,
+          category,
+          lat,
+          lng,
+          radiusKm: 25,
+          sort,
+          limit: 48,
+          startDate: hasDates ? dates.startDate : undefined,
+          endDate: hasDates ? dates.endDate : undefined,
+        },
+      }),
+    [query, category, lat, lng, sort, hasDates, dates.startDate, dates.endDate],
+  );
+  const listings = useResource(loadListings, { items: [], meta: {} });
 
   const handleAdd = (item) => {
-    addToCart(item);
+    addItem({ ...item, image: imageOf(item) });
     setAddedId(item.id);
     setTimeout(() => setAddedId(null), 900);
   };
 
+  const topLevel = categories.data.filter((c) => !c.parentId);
+
   return (
     <div>
       {!user && (
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', background: '#fffbeb', border: '1px solid #fde68a', padding: '0.65rem 1rem', borderRadius: '0.6rem', marginBottom: '1rem', fontSize: '0.82rem' }}>
-          <span>Sign in as a <strong>Customer</strong> to book rentals and track orders.</span>
-          <Link to="/auth?role=customer" className="btn-primary" style={{ padding: '0.35rem 0.75rem', fontSize: '0.75rem', textDecoration: 'none' }}>
+        <div className="banner banner-info">
+          <span style={{ flex: 1 }}>
+            Sign in as a <strong>Customer</strong> to book rentals and track orders.
+          </span>
+          <Link to="/auth?role=customer" className="btn-primary small">
             Customer Login / Register
           </Link>
         </div>
@@ -123,128 +82,156 @@ export default function HomePage({ addToCart }) {
           <div className="search-input-group">
             <Search size={18} color="#94a3b8" />
             <input
-              type="text"
+              type="search"
+              aria-label="Search listings"
               placeholder="Search backdrops, lights, chairs..."
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
             />
           </div>
-          <div className="search-input-group" style={{ borderRight: 'none' }}>
+          <div className="search-input-group">
             <Calendar size={18} color="#94a3b8" />
-            <input type="text" defaultValue="24 Dec - 26 Dec" />
+            <input
+              type="date"
+              aria-label="Event start date"
+              value={dates.startDate}
+              onChange={(e) =>
+                setDates({
+                  startDate: e.target.value,
+                  endDate: dates.endDate || e.target.value,
+                })
+              }
+            />
+            <input
+              type="date"
+              aria-label="Event end date"
+              value={dates.endDate}
+              min={dates.startDate}
+              onChange={(e) => setDates({ ...dates, endDate: e.target.value })}
+            />
           </div>
-          <button className="btn-dark" type="button">
-            Find Gear <ArrowRight size={16} />
-          </button>
+          <select className="sort-select" value={sort} onChange={(e) => setSort(e.target.value)} aria-label="Sort by">
+            <option value="distance">Nearest first</option>
+            <option value="price_asc">Price: low to high</option>
+            <option value="price_desc">Price: high to low</option>
+            <option value="rating">Top rated</option>
+          </select>
         </div>
       </div>
 
       <div style={{ marginBottom: '2rem' }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-          <h2 style={{ fontSize: '1.125rem', fontWeight: '700' }}>Explore Categories</h2>
-          {selectedCategory && (
-            <button
-              type="button"
-              onClick={() => setSelectedCategory('')}
-              style={{ background: 'none', border: 'none', color: '#d97706', fontWeight: '600', fontSize: '0.85rem', cursor: 'pointer' }}
-            >
-              Show All ({listings.length})
+        <div className="section-head">
+          <h2>Explore Categories</h2>
+          {category && (
+            <button type="button" onClick={() => setCategory('')} className="link-button strong">
+              Show all
             </button>
           )}
         </div>
-
+        <ErrorBanner error={categories.error} onRetry={categories.reload} />
         <div className="category-grid">
-          {CATEGORIES.map((cat) => {
-            const exactCount = listings.filter((l) => l.category === cat.name).length;
-            return (
-              <button
-                key={cat.id}
-                type="button"
-                onClick={() => setSelectedCategory(selectedCategory === cat.name ? '' : cat.name)}
-                className={`category-card ${selectedCategory === cat.name ? 'active' : ''}`}
-              >
-                <span style={{ fontSize: '1.5rem' }}>{cat.icon}</span>
-                <div>
-                  <p style={{ fontWeight: '600', fontSize: '0.875rem' }}>{cat.name}</p>
-                  <p style={{ fontSize: '0.75rem', color: '#64748b' }}>
-                    {exactCount} {exactCount === 1 ? 'listing' : 'listings'}
-                  </p>
-                </div>
-              </button>
-            );
-          })}
+          {topLevel.map((cat) => (
+            <button
+              key={cat.id}
+              type="button"
+              onClick={() => setCategory(category === cat.slug ? '' : cat.slug)}
+              className={`category-card ${category === cat.slug ? 'active' : ''}`}
+            >
+              <span style={{ fontSize: '1.5rem' }}>{cat.icon || '🎉'}</span>
+              <div>
+                <p style={{ fontWeight: '600', fontSize: '0.875rem' }}>{cat.name}</p>
+                <p style={{ fontSize: '0.75rem', color: '#64748b' }}>
+                  {cat.listingCount} {cat.listingCount === 1 ? 'listing' : 'listings'}
+                </p>
+              </div>
+            </button>
+          ))}
         </div>
       </div>
 
       <div>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-          <h2 style={{ fontSize: '1.25rem', fontWeight: '700' }}>
-            {selectedCategory
-              ? `${selectedCategory} (${filteredListings.length})`
-              : `All Featured Rentals (${filteredListings.length})`}
+        <div className="section-head">
+          <h2>
+            {hasDates ? 'Available for your dates' : 'Rentals near you'} ({listings.data.items.length})
           </h2>
-          <span style={{ fontSize: '0.8rem', color: '#64748b', display: 'flex', alignItems: 'center', gap: '0.25rem' }}>
-            <MapPin size={14} /> Within 15 km
+          <span className="muted" style={{ display: 'flex', alignItems: 'center', gap: '0.25rem' }}>
+            <MapPin size={14} /> Within 25 km of {home ? 'your saved address' : 'central Jaipur'}
           </span>
         </div>
 
-        {loading ? (
-          <p style={{ color: '#64748b', padding: '2rem 0' }}>Loading Jaipur catalog...</p>
+        <ErrorBanner error={listings.error} onRetry={listings.reload} />
+        {listings.loading ? (
+          <Loading label="Loading the Jaipur catalogue..." />
+        ) : listings.data.items.length === 0 ? (
+          <Empty title="No decor found nearby">
+            Try another search, widen your dates or clear the category filter.
+          </Empty>
         ) : (
           <div className="listings-grid">
-            {filteredListings.map((item) => (
+            {listings.data.items.map((item) => (
               <div key={item.id} className="product-card">
                 <div>
-                  <Link to={`/listings/${item.id}`} style={{ textDecoration: 'none', color: 'inherit' }}>
+                  <Link to={`/listings/${item.id}`} className="plain-link">
                     <div className="card-image-wrapper">
-                      <img src={item.image} alt={item.title} />
-                      <div className="price-tag">₹{item.pricePerDay} / day</div>
+                      <img src={imageOf(item)} alt={item.title} loading="lazy" />
+                      <div className="price-tag">
+                        {item.type === 'service'
+                          ? `From ${rupees(item.priceFrom)}`
+                          : `${rupees(item.pricePerDay)} / day`}
+                      </div>
                     </div>
                   </Link>
 
                   <div className="card-content">
-                    <p style={{ fontSize: '0.7rem', fontWeight: '700', color: '#d97706', textTransform: 'uppercase' }}>
-                      {item.category}
-                    </p>
-                    <Link to={`/listings/${item.id}`} style={{ textDecoration: 'none', color: 'inherit' }}>
+                    <p className="card-category">{item.category}</p>
+                    <Link to={`/listings/${item.id}`} className="plain-link">
                       <h3>{item.title}</h3>
                     </Link>
                     <p>{item.description}</p>
-                    <div
-                      style={{
-                        display: 'flex',
-                        justifyContent: 'space-between',
-                        fontSize: '0.75rem',
-                        marginTop: '0.75rem',
-                        paddingTop: '0.5rem',
-                        borderTop: '1px solid #f1f5f9',
-                      }}
-                    >
-                      <span>
-                        Deposit: <strong>₹{item.depositPerUnit}</strong>
+                    <div className="card-meta">
+                      {item.type === 'rental' ? (
+                        <span>
+                          Deposit: <strong>{rupees(item.depositPerUnit)}</strong>
+                        </span>
+                      ) : (
+                        <span>Service, quote on request</span>
+                      )}
+                      <span className="muted">
+                        {item.rating > 0 && (
+                          <>
+                            <Star size={11} fill="#f59e0b" color="#f59e0b" /> {item.rating} ·{' '}
+                          </>
+                        )}
+                        {item.distanceKm != null && `${item.distanceKm} km`}
                       </span>
-                      <span style={{ color: '#64748b' }}>{item.distanceKm} km away</span>
                     </div>
                   </div>
                 </div>
 
                 <div className="card-footer">
-                  <button
-                    type="button"
-                    onClick={() => handleAdd(item)}
-                    className="btn-primary"
-                    style={{ width: '100%' }}
-                  >
-                    {addedId === item.id ? (
-                      <>
-                        <Check size={15} /> Added!
-                      </>
-                    ) : (
-                      <>
-                        <ShoppingCart size={15} /> Add to Cart
-                      </>
-                    )}
-                  </button>
+                  {item.type === 'rental' ? (
+                    <button
+                      type="button"
+                      onClick={() => handleAdd(item)}
+                      className="btn-primary"
+                      style={{ width: '100%' }}
+                      disabled={user && user.role !== 'customer'}
+                    >
+                      {addedId === item.id ? (
+                        <>
+                          <Check size={15} /> Added!
+                        </>
+                      ) : (
+                        <>
+                          <ShoppingCart size={15} /> Add to Cart
+                        </>
+                      )}
+                    </button>
+                  ) : (
+                    <Link to="/quotes" className="btn-dark" style={{ width: '100%', justifyContent: 'center' }}>
+                      Request a quote
+                    </Link>
+                  )}
                 </div>
               </div>
             ))}

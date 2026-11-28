@@ -1,221 +1,301 @@
-import React, { useState, useEffect } from 'react';
-import { CheckCircle, AlertTriangle, Star, Camera, XCircle } from 'lucide-react';
-import { apiFetch } from '../services/api';
+import { useCallback, useState } from 'react';
+import { useLocation } from 'react-router-dom';
+import {
+  CheckCircle,
+  AlertTriangle,
+  Star,
+  Camera,
+  XCircle,
+  MessageCircle,
+  FileDown,
+  CreditCard,
+  Phone,
+} from 'lucide-react';
+import { api, apiList, fileUrl } from '../services/api';
+import { payOrder } from '../services/payments';
+import { useAuth } from '../hooks/useAuth';
+import { useResource } from '../hooks/useResource';
+import { useSocketEvent } from '../hooks/useSocketEvent';
+import { dateRange, itemsTitle, rupees, statusLabel } from '../utils/format';
+import { BOOKING_STEPS, DISPUTE_REASONS, SERVICE_STEPS } from '../utils/constants';
+import { Empty, ErrorBanner, Loading, StatusPill, SuccessBanner } from '../components/Feedback';
+import ChatPanel from '../components/ChatPanel';
 
-const STATUS_STEPS = [
-  'awaiting_payment',
-  'pending_vendor',
-  'confirmed',
-  'delivered',
-  'returned',
-  'completed',
-];
+function Timeline({ booking }) {
+  const steps = booking.source === 'quote' ? SERVICE_STEPS : BOOKING_STEPS;
+  const index = steps.indexOf(booking.status);
+  if (index < 0) return null;
+  return (
+    <div className="timeline" style={{ gridTemplateColumns: `repeat(${steps.length}, 1fr)` }}>
+      {steps.map((step, i) => (
+        <div key={step} className={i <= index ? 'done' : ''}>
+          {statusLabel(step)}
+        </div>
+      ))}
+    </div>
+  );
+}
 
-export default function BookingsPage({ bookings, setBookings }) {
-  const [selectedBooking, setSelectedBooking] = useState(null);
-  const [activeModal, setActiveModal] = useState(null); // 'dispute' | 'review'
-  const [disputeReason, setDisputeReason] = useState('damage');
-  const [disputeNote, setDisputeNote] = useState('');
-  const [rating, setRating] = useState(5);
-  const [reviewText, setReviewText] = useState('');
+function Photos({ title, urls }) {
+  if (!urls?.length) return null;
+  return (
+    <div className="photo-strip">
+      <p>
+        <Camera size={14} color="#d97706" /> {title}
+      </p>
+      <div>
+        {urls.map((url) => (
+          <a key={url} href={url} target="_blank" rel="noreferrer">
+            <img src={url} alt={title} />
+          </a>
+        ))}
+      </div>
+    </div>
+  );
+}
 
-  useEffect(() => {
-    const fetchMyBookings = async () => {
-      try {
-        const data = await apiFetch('/bookings/my');
-        const list = Array.isArray(data) ? data : data.bookings || [];
-        if (list.length > 0) {
-          setBookings(
-            list.map((b) => ({
-              ...b,
-              id: b._id || b.id,
-              title: b.title || b.items?.map((i) => i.title).join(', ') || 'Event Rental Order',
-              dates: b.dates || (b.startDate && b.endDate ? `${b.startDate.slice(0, 10)} to ${b.endDate.slice(0, 10)}` : 'Upcoming'),
-              total: b.totalAmount ?? b.total ?? 0,
-            }))
-          );
-        }
-      } catch {
-        // Keep current bookings state if backend has none yet
-      }
-    };
+export default function BookingsPage() {
+  const { user } = useAuth();
+  const location = useLocation();
+  const [modal, setModal] = useState(null);
+  const [form, setForm] = useState({
+    reason: 'missing_item',
+    message: '',
+    rating: 5,
+    text: '',
+  });
+  const [chat, setChat] = useState(null);
+  const [actionError, setActionError] = useState(null);
+  const [message, setMessage] = useState(location.state?.message || '');
+  const [reviewed, setReviewed] = useState({});
+  const [now] = useState(() => Date.now());
 
-    fetchMyBookings();
-  }, [setBookings]);
+  const load = useCallback(() => apiList('/bookings', { query: { limit: 50 } }), []);
+  const bookings = useResource(load, { items: [], meta: {} });
+  const { reload } = bookings;
 
-  const confirmDelivery = async (id) => {
+  const onStatus = useCallback(() => reload(), [reload]);
+  useSocketEvent('booking:status', onStatus);
+
+  const run = async (fn, success) => {
+    setActionError(null);
     try {
-      await apiFetch(`/bookings/${id}/confirm-delivery`, { method: 'PATCH' });
-    } catch {
-      // Fallback to optimistic UI update
+      await fn();
+      if (success) setMessage(success);
+      reload();
+      return true;
+    } catch (err) {
+      setActionError(err);
+      return false;
     }
-    setBookings(
-      bookings.map((b) =>
-        b.id === id ? { ...b, status: 'delivered', customerConfirmed: true } : b
-      )
-    );
   };
 
-  const cancelBooking = async (id) => {
-    try {
-      await apiFetch(`/bookings/${id}/cancel`, { method: 'PATCH' });
-    } catch {
-      // Fallback to optimistic UI update
-    }
-    setBookings(
-      bookings.map((b) => (b.id === id ? { ...b, status: 'cancelled' } : b))
+  const payNow = (b) =>
+    run(
+      () =>
+        payOrder(
+          {
+            id: b.payment.orderId,
+            amount: b.amounts.payNow || b.amounts.total,
+            mode: b.payment.orderId?.startsWith('order_fake_') ? 'fake' : 'razorpay',
+          },
+          { user, description: `Utsav Rent ${b.bookingNo}` },
+        ),
+      'Payment received.',
     );
-  };
 
-  const handleDisputeSubmit = async (e) => {
-    e.preventDefault();
-    try {
-      await apiFetch(`/bookings/${selectedBooking.id}/dispute`, {
-        method: 'POST',
-        body: JSON.stringify({ reason: disputeReason, note: disputeNote }),
+  const payBalance = (b) =>
+    run(async () => {
+      const { razorpayOrder } = await api.post(`/bookings/${b.id}/pay-balance`);
+      await payOrder(razorpayOrder, {
+        user,
+        description: `Balance for ${b.bookingNo}`,
       });
-    } catch {
-      // Fallback to optimistic UI update
-    }
-    setBookings(
-      bookings.map((b) =>
-        b.id === selectedBooking.id
-          ? { ...b, status: 'disputed', disputeReason, disputeNote }
-          : b
-      )
-    );
-    setActiveModal(null);
-    setDisputeNote('');
+    }, 'Balance paid. The vendor payout will be released after completion.');
+
+  const cancel = (b) => {
+    const reason = window.prompt('Why are you cancelling? (refund follows the cancellation policy)');
+    if (!reason || reason.trim().length < 3) return;
+    run(() => api.post(`/bookings/${b.id}/cancel`, { reason }), 'Booking cancelled. Any refund is on its way.');
   };
 
-  const handleReviewSubmit = async (e) => {
+  const submitModal = async (e) => {
     e.preventDefault();
-    try {
-      await apiFetch(`/bookings/${selectedBooking.id}/review`, {
-        method: 'POST',
-        body: JSON.stringify({ rating, comment: reviewText }),
-      });
-    } catch {
-      // Fallback to optimistic UI update
-    }
-    setBookings(
-      bookings.map((b) =>
-        b.id === selectedBooking.id ? { ...b, reviewed: true, rating, reviewText } : b
-      )
-    );
-    setActiveModal(null);
-    setReviewText('');
+    const b = modal.booking;
+    const ok =
+      modal.type === 'dispute'
+        ? await run(
+            () =>
+              api.post('/disputes', {
+                bookingId: b.id,
+                reason: form.reason,
+                message: form.message,
+              }),
+            'Dispute raised. Our team will review it within 72 hours.',
+          )
+        : modal.type === 'claim'
+          ? await run(
+              () =>
+                api.post(`/bookings/${b.id}/claim/dispute`, {
+                  message: form.message,
+                }),
+              'Claim disputed. An admin will decide using the photos.',
+            )
+          : await run(async () => {
+              await api.post('/reviews', {
+                bookingId: b.id,
+                rating: Number(form.rating),
+                text: form.text,
+              });
+              setReviewed((r) => ({ ...r, [b.id]: true }));
+            }, 'Thanks for your review!');
+    if (ok) setModal(null);
   };
+
+  if (bookings.loading) return <Loading label="Loading your bookings..." />;
 
   return (
     <div style={{ maxWidth: '950px', margin: '0 auto' }}>
       <div className="panel-box">
         <h1 style={{ fontSize: '1.4rem', fontWeight: '800' }}>My Bookings & Handovers</h1>
-        <p style={{ fontSize: '0.8rem', color: '#64748b' }}>
-          Track escrow status, verify delivery photos, raise disputes within 48h, and review vendors.
-        </p>
+        <p className="muted">Track escrow status, check delivery photos, raise problems in time and review vendors.</p>
       </div>
 
-      {bookings.map((b) => {
-        const normalizedStatus = (b.status || 'confirmed').toLowerCase();
-        const currentStepIdx = STATUS_STEPS.indexOf(normalizedStatus);
+      <SuccessBanner message={message} />
+      <ErrorBanner error={bookings.error || actionError} onRetry={bookings.error ? reload : undefined} />
+
+      {bookings.data.items.length === 0 && (
+        <Empty title="No bookings yet">Rent something from the catalogue to see it here.</Empty>
+      )}
+
+      {bookings.data.items.map((b) => {
+        const st = b.status;
+        const paid = Boolean(b.payment?.paidAt);
+        const balance = b.amounts.total - (b.payment?.paidAmount || 0);
+        const deliveredAgo = b.handover?.deliveredAt ? now - new Date(b.handover.deliveredAt).getTime() : null;
+        const canReport =
+          ['delivered', 'in_use'].includes(st) && deliveredAgo !== null && deliveredAgo < 2 * 3600 * 1000;
+        const canNoShow = st === 'confirmed' && now > new Date(b.startDate).getTime();
 
         return (
           <div key={b.id} className="panel-box">
-            <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.5rem', borderBottom: '1px solid #e2e8f0', paddingBottom: '0.75rem', marginBottom: '1rem' }}>
+            <div className="booking-head">
               <div>
-                <span style={{ fontSize: '0.75rem', fontWeight: '700', background: '#fef3c7', color: '#92400e', padding: '0.2rem 0.5rem', borderRadius: '0.25rem' }}>
-                  {b.bookingNo}
-                </span>
-                <h3 style={{ fontSize: '1.05rem', fontWeight: '700', marginTop: '0.35rem' }}>{b.title}</h3>
-                <p style={{ fontSize: '0.78rem', color: '#64748b' }}>Dates: {b.dates} • Total Paid: <strong>₹{b.total}</strong></p>
+                <span className="booking-no">{b.bookingNo}</span>
+                <h3>{itemsTitle(b)}</h3>
+                <p className="muted">
+                  {dateRange(b.startDate, b.endDate)} • {b.vendor?.businessName} • Total {rupees(b.amounts.total)}
+                  {b.amounts.discount > 0 && ` (saved ${rupees(b.amounts.discount)})`}
+                </p>
+                {b.vendor?.phone && (
+                  <p className="muted">
+                    <Phone size={12} /> Vendor: {b.vendor.phone}
+                  </p>
+                )}
               </div>
-              <span
-                style={{
-                  height: 'fit-content',
-                  padding: '0.25rem 0.75rem',
-                  borderRadius: '9999px',
-                  fontSize: '0.75rem',
-                  fontWeight: '700',
-                  textTransform: 'uppercase',
-                  background: normalizedStatus === 'disputed' || normalizedStatus === 'cancelled' ? '#fee2e2' : '#dcfce7',
-                  color: normalizedStatus === 'disputed' || normalizedStatus === 'cancelled' ? '#991b1b' : '#166534',
-                }}
-              >
-                {normalizedStatus.replace('_', ' ')}
-              </span>
+              <StatusPill status={st} />
             </div>
 
-            {normalizedStatus !== 'cancelled' && normalizedStatus !== 'disputed' && (
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(6, 1fr)', gap: '0.35rem', marginBottom: '1rem' }}>
-                {STATUS_STEPS.map((step, idx) => (
-                  <div
-                    key={step}
-                    style={{
-                      textAlign: 'center',
-                      padding: '0.4rem 0.2rem',
-                      borderRadius: '0.35rem',
-                      fontSize: '0.68rem',
-                      fontWeight: '700',
-                      textTransform: 'capitalize',
-                      background: idx <= currentStepIdx ? '#f59e0b' : '#f1f5f9',
-                      color: idx <= currentStepIdx ? '#0f172a' : '#94a3b8',
-                    }}
-                  >
-                    {step.replace('_', ' ')}
-                  </div>
-                ))}
+            <Timeline booking={b} />
+            <Photos title="Delivery photos" urls={b.handover?.deliveryPhotos} />
+            <Photos title="Return photos" urls={b.handover?.returnPhotos} />
+
+            {b.damageClaim?.status === 'pending' && (
+              <div className="banner banner-warn">
+                <AlertTriangle size={15} />
+                <span style={{ flex: 1 }}>
+                  The vendor reported damage and claims <strong>{rupees(b.damageClaim.amount)}</strong>
+                  {b.protection ? ' (covered by your protection plan up to ₹5,000)' : ' from your deposit'}. Respond by{' '}
+                  {new Date(b.damageClaim.respondBy).toLocaleString('en-IN')} or it is accepted automatically.
+                </span>
               </div>
             )}
+            {st === 'completed' && b.depositRefund?.amount > 0 && (
+              <p className="good">Deposit refunded: {rupees(b.depositRefund.amount)}</p>
+            )}
+            {st === 'cancelled' && b.cancellation?.refundAmount > 0 && (
+              <p className="good">Refund: {rupees(b.cancellation.refundAmount)}</p>
+            )}
 
-            <div style={{ background: '#f8fafc', padding: '0.75rem', borderRadius: '0.5rem', border: '1px solid #e2e8f0', marginBottom: '1rem' }}>
-              <p style={{ fontSize: '0.78rem', fontWeight: '700', display: 'flex', alignItems: 'center', gap: '0.35rem', marginBottom: '0.5rem' }}>
-                <Camera size={14} color="#d97706" /> Vendor Handover Photos
-              </p>
-              <div style={{ display: 'flex', gap: '0.5rem' }}>
-                <img
-                  src="https://images.unsplash.com/photo-1519741497674-611481863552?auto=format&fit=crop&w=200&q=80"
-                  alt="Delivery proof"
-                  style={{ width: '64px', height: '64px', borderRadius: '0.35rem', objectFit: 'cover', border: '1px solid #cbd5e1' }}
-                />
-              </div>
-            </div>
-
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem' }}>
-              {normalizedStatus === 'delivered' && !b.customerConfirmed && (
-                <button type="button" onClick={() => confirmDelivery(b.id)} className="btn-primary" style={{ fontSize: '0.78rem' }}>
-                  <CheckCircle size={14} /> Confirm Good Delivery
+            <div className="action-row">
+              {st === 'awaiting_payment' && b.payment?.orderId && (
+                <button type="button" className="btn-primary" onClick={() => payNow(b)}>
+                  <CreditCard size={14} /> Complete payment ({rupees(b.amounts.payNow || b.amounts.total)})
                 </button>
               )}
-
-              {(normalizedStatus === 'pending_vendor' || normalizedStatus === 'confirmed') && (
-                <button
-                  type="button"
-                  onClick={() => cancelBooking(b.id)}
-                  style={{ background: '#fee2e2', color: '#991b1b', border: 'none', padding: '0.45rem 0.85rem', borderRadius: '0.4rem', fontSize: '0.78rem', fontWeight: '700', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '0.3rem' }}
-                >
-                  <XCircle size={14} /> Cancel Under Policy
+              {b.source === 'quote' && ['confirmed', 'delivered', 'in_use'].includes(st) && balance > 0 && (
+                <button type="button" className="btn-primary" onClick={() => payBalance(b)}>
+                  <CreditCard size={14} /> Pay balance ({rupees(balance)})
                 </button>
               )}
-
-              {normalizedStatus !== 'cancelled' && normalizedStatus !== 'disputed' && (
+              {st === 'delivered' && (
                 <button
                   type="button"
-                  onClick={() => { setSelectedBooking(b); setActiveModal('dispute'); }}
-                  style={{ background: '#fff', border: '1px solid #cbd5e1', color: '#334155', padding: '0.45rem 0.85rem', borderRadius: '0.4rem', fontSize: '0.78rem', fontWeight: '700', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '0.3rem' }}
+                  className="btn-primary"
+                  onClick={() =>
+                    run(() => api.post(`/bookings/${b.id}/confirm-delivery`), 'Thanks! Delivery confirmed.')
+                  }
                 >
-                  <AlertTriangle size={14} color="#d97706" /> Raise Dispute (48h)
+                  <CheckCircle size={14} /> {b.source === 'quote' ? 'Confirm service done' : 'Confirm good delivery'}
                 </button>
               )}
-
-              {!b.reviewed && normalizedStatus !== 'cancelled' && (
+              {b.damageClaim?.status === 'pending' && (
+                <>
+                  <button
+                    type="button"
+                    className="btn-dark"
+                    onClick={() =>
+                      run(
+                        () => api.post(`/bookings/${b.id}/claim/accept`),
+                        'Claim accepted. Your remaining deposit is being refunded.',
+                      )
+                    }
+                  >
+                    Accept claim
+                  </button>
+                  <button type="button" className="btn-outline" onClick={() => setModal({ type: 'claim', booking: b })}>
+                    Dispute claim
+                  </button>
+                </>
+              )}
+              {['pending_vendor', 'confirmed', 'awaiting_payment'].includes(st) && (
+                <button type="button" className="btn-danger-soft" onClick={() => cancel(b)}>
+                  <XCircle size={14} /> Cancel under policy
+                </button>
+              )}
+              {(canReport || canNoShow) && (
                 <button
                   type="button"
-                  onClick={() => { setSelectedBooking(b); setActiveModal('review'); }}
-                  className="btn-dark"
-                  style={{ fontSize: '0.78rem', padding: '0.45rem 0.85rem' }}
+                  className="btn-outline"
+                  onClick={() => {
+                    setForm({
+                      ...form,
+                      reason: canNoShow ? 'no_show' : 'missing_item',
+                      message: '',
+                    });
+                    setModal({ type: 'dispute', booking: b });
+                  }}
                 >
-                  <Star size={14} /> Write Review
+                  <AlertTriangle size={14} color="#d97706" /> Report a problem
+                </button>
+              )}
+              {st === 'completed' && !reviewed[b.id] && (
+                <button type="button" className="btn-dark" onClick={() => setModal({ type: 'review', booking: b })}>
+                  <Star size={14} /> Write review
+                </button>
+              )}
+              {paid && (
+                <a className="btn-outline" href={fileUrl(`/bookings/${b.id}/invoice`)} target="_blank" rel="noreferrer">
+                  <FileDown size={14} /> GST invoice
+                </a>
+              )}
+              {st !== 'awaiting_payment' && (
+                <button
+                  type="button"
+                  className="btn-outline"
+                  onClick={() => setChat({ id: b.id, title: `Chat about ${b.bookingNo}` })}
+                >
+                  <MessageCircle size={14} /> Chat with vendor
                 </button>
               )}
             </div>
@@ -223,57 +303,72 @@ export default function BookingsPage({ bookings, setBookings }) {
         );
       })}
 
-      {activeModal && selectedBooking && (
-        <div style={{ position: 'fixed', inset: 0, background: 'rgba(15,23,42,0.6)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '1rem', zIndex: 100 }}>
-          <div className="panel-box" style={{ maxWidth: '450px', width: '100%', margin: 0 }}>
-            {activeModal === 'dispute' ? (
-              <form onSubmit={handleDisputeSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
-                <h3 style={{ fontSize: '1.1rem', fontWeight: '800' }}>Raise Dispute — {selectedBooking.bookingNo}</h3>
-                <select value={disputeReason} onChange={(e) => setDisputeReason(e.target.value)} style={{ padding: '0.55rem', borderRadius: '0.4rem', border: '1px solid #cbd5e1' }}>
-                  <option value="damage">Damaged / Defective Item Delivered</option>
-                  <option value="missing_item">Missing Items from Kit</option>
-                  <option value="no_show">Vendor Late / No Show</option>
-                  <option value="quality">Service Quality Issue</option>
+      {modal && (
+        <div className="modal-backdrop">
+          <form onSubmit={submitModal} className="panel-box modal-card">
+            {modal.type === 'dispute' && (
+              <>
+                <h3>Report a problem — {modal.booking.bookingNo}</h3>
+                <select value={form.reason} onChange={(e) => setForm({ ...form, reason: e.target.value })}>
+                  {DISPUTE_REASONS.map((r) => (
+                    <option key={r.id} value={r.id}>
+                      {r.label}
+                    </option>
+                  ))}
                 </select>
                 <textarea
                   required
                   rows={3}
-                  placeholder="Describe the issue and photo evidence..."
-                  value={disputeNote}
-                  onChange={(e) => setDisputeNote(e.target.value)}
-                  style={{ padding: '0.55rem', borderRadius: '0.4rem', border: '1px solid #cbd5e1' }}
+                  placeholder="Describe what happened"
+                  value={form.message}
+                  onChange={(e) => setForm({ ...form, message: e.target.value })}
                 />
-                <div style={{ display: 'flex', gap: '0.5rem', justifyContent: 'flex-end' }}>
-                  <button type="button" onClick={() => setActiveModal(null)} style={{ padding: '0.5rem 1rem', borderRadius: '0.4rem', border: '1px solid #cbd5e1', background: '#fff' }}>Cancel</button>
-                  <button type="submit" className="btn-primary">Submit Dispute</button>
-                </div>
-              </form>
-            ) : (
-              <form onSubmit={handleReviewSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
-                <h3 style={{ fontSize: '1.1rem', fontWeight: '800' }}>Review {selectedBooking.title}</h3>
-                <select value={rating} onChange={(e) => setRating(Number(e.target.value))} style={{ padding: '0.55rem', borderRadius: '0.4rem', border: '1px solid #cbd5e1' }}>
-                  <option value={5}>★★★★★ (5 - Excellent)</option>
-                  <option value={4}>★★★★☆ (4 - Good)</option>
-                  <option value={3}>★★★☆☆ (3 - Average)</option>
-                  <option value={2}>★★☆☆☆ (2 - Poor)</option>
-                </select>
-                <textarea
-                  required
-                  rows={3}
-                  placeholder="Share feedback on punctuality, cleanliness, and setup..."
-                  value={reviewText}
-                  onChange={(e) => setReviewText(e.target.value)}
-                  style={{ padding: '0.55rem', borderRadius: '0.4rem', border: '1px solid #cbd5e1' }}
-                />
-                <div style={{ display: 'flex', gap: '0.5rem', justifyContent: 'flex-end' }}>
-                  <button type="button" onClick={() => setActiveModal(null)} style={{ padding: '0.5rem 1rem', borderRadius: '0.4rem', border: '1px solid #cbd5e1', background: '#fff' }}>Cancel</button>
-                  <button type="submit" className="btn-primary">Post Review</button>
-                </div>
-              </form>
+              </>
             )}
-          </div>
+            {modal.type === 'claim' && (
+              <>
+                <h3>Dispute the damage claim</h3>
+                <textarea
+                  required
+                  minLength={3}
+                  rows={3}
+                  placeholder="Why is the claim wrong? An admin will compare the delivery and return photos."
+                  value={form.message}
+                  onChange={(e) => setForm({ ...form, message: e.target.value })}
+                />
+              </>
+            )}
+            {modal.type === 'review' && (
+              <>
+                <h3>Review {modal.booking.vendor?.businessName}</h3>
+                <select value={form.rating} onChange={(e) => setForm({ ...form, rating: e.target.value })}>
+                  {[5, 4, 3, 2, 1].map((n) => (
+                    <option key={n} value={n}>
+                      {'★'.repeat(n)} ({n})
+                    </option>
+                  ))}
+                </select>
+                <textarea
+                  rows={3}
+                  placeholder="Punctuality, cleanliness, setup..."
+                  value={form.text}
+                  onChange={(e) => setForm({ ...form, text: e.target.value })}
+                />
+              </>
+            )}
+            <div className="modal-actions">
+              <button type="button" className="btn-outline" onClick={() => setModal(null)}>
+                Cancel
+              </button>
+              <button type="submit" className="btn-primary">
+                Submit
+              </button>
+            </div>
+          </form>
         </div>
       )}
+
+      {chat && <ChatPanel threadId={chat.id} title={chat.title} onClose={() => setChat(null)} />}
     </div>
   );
 }

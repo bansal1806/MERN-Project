@@ -1,222 +1,248 @@
-import React, { useState, useEffect } from 'react';
+import { useCallback, useState } from 'react';
 import { useParams, useNavigate, Link } from 'react-router-dom';
-import { ArrowLeft, MapPin, Star, ShieldCheck, Truck, Calendar, ShoppingCart, Check } from 'lucide-react';
-import { apiFetch } from '../services/api';
+import { ArrowLeft, Star, ShieldCheck, Truck, Calendar, ShoppingCart, Check, Package } from 'lucide-react';
+import { api, apiList } from '../services/api';
+import { useAuth } from '../hooks/useAuth';
+import { useCart } from '../hooks/useCart';
+import { useResource } from '../hooks/useResource';
+import { daysFromToday, imageOf, rupees, shortDate } from '../utils/format';
+import { ErrorBanner, Loading } from '../components/Feedback';
 
-const FALLBACK_CATALOG = {
-  lst_101: {
-    id: 'lst_101',
-    title: 'Traditional Marigold & Rose Backdrop Set',
-    category: 'Backdrops & Mandaps',
-    vendorName: 'Royal Decorators Jaipur',
-    pricePerDay: 2500,
-    depositPerUnit: 1500,
-    distanceKm: 3.2,
-    rating: 4.8,
-    reviewsCount: 24,
-    stock: 3,
-    image: 'https://images.unsplash.com/photo-1519741497674-611481863552?auto=format&fit=crop&w=900&q=80',
-    description:
-      'Grand 12x10 ft marigold and rose floral backdrop frame ideal for Mehendi, Haldi, and Sangeet functions. Includes brass hanging bells and warm uplights.',
-  },
-  lst_201: {
-    id: 'lst_201',
-    title: '40 PAR LED RGB Stage Lights Package',
-    category: 'Lighting & Sound',
-    vendorName: 'PinkCity Lights & DJ',
-    pricePerDay: 4500,
-    depositPerUnit: 3000,
-    distanceKm: 5.1,
-    rating: 4.7,
-    reviewsCount: 15,
-    stock: 4,
-    image: 'https://images.unsplash.com/photo-1516450360452-9312f5e86fc7?auto=format&fit=crop&w=900&q=80',
-    description:
-      'High-intensity RGB PAR cans with DMX controller, stands, and heavy-duty cabling for wedding stages and college fests.',
-  },
-  lst_301: {
-    id: 'lst_301',
-    title: 'Royal Velvet Maharaja Chairs (Pair)',
-    category: 'Tents & Seating',
-    vendorName: 'Shree Ram Tent House',
-    pricePerDay: 1800,
-    depositPerUnit: 1000,
-    distanceKm: 3.2,
-    rating: 4.9,
-    reviewsCount: 31,
-    stock: 5,
-    image: 'https://images.unsplash.com/photo-1586023492125-27b2c045efd7?auto=format&fit=crop&w=900&q=80',
-    description:
-      'Hand-carved teakwood frame with crimson velvet upholstery for bride and groom stage seating.',
-  },
-  lst_401: {
-    id: 'lst_401',
-    title: 'Copper Chafing Dish Buffet Set (6 Units)',
-    category: 'Catering Equipment',
-    vendorName: 'Jaipur Royal Caterers',
-    pricePerDay: 2200,
-    depositPerUnit: 1200,
-    distanceKm: 4.0,
-    rating: 4.6,
-    reviewsCount: 19,
-    stock: 6,
-    image: 'https://images.unsplash.com/photo-1555244162-803834f70033?auto=format&fit=crop&w=900&q=80',
-    description:
-      'Hammered copper buffet warmers with fuel holders and matching serving ladles.',
-  },
-};
+function addDays(iso, n) {
+  const d = new Date(`${iso}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + n);
+  return d.toISOString().slice(0, 10);
+}
 
-export default function ListingDetailPage({ addToCart }) {
+export default function ListingDetailPage() {
   const { id } = useParams();
   const navigate = useNavigate();
+  const { user } = useAuth();
+  const { addItem } = useCart();
 
-  const [item, setItem] = useState(null);
-  const [loading, setLoading] = useState(true);
   const [qty, setQty] = useState(1);
+  const [startDate, setStartDate] = useState(() => daysFromToday(7));
   const [days, setDays] = useState(2);
+  const [photo, setPhoto] = useState(0);
   const [added, setAdded] = useState(false);
 
-  useEffect(() => {
-    const fetchDetail = async () => {
-      setLoading(true);
-      try {
-        const data = await apiFetch(`/listings/${id}`);
-        const raw = data.listing || data;
-        setItem({
-          ...raw,
-          id: raw._id || raw.id || id,
-          vendorName: raw.vendor?.businessName || raw.vendorName || 'Verified Jaipur Vendor',
-          image: raw.images?.[0] || raw.image || FALLBACK_CATALOG.lst_101.image,
-          distanceKm: raw.distanceKm ?? 3.5,
-          rating: raw.rating ?? 4.8,
-          reviewsCount: raw.reviewsCount ?? 18,
-          stock: raw.quantity ?? raw.stock ?? 4,
-        });
-      } catch {
-        setItem(FALLBACK_CATALOG[id] || { ...FALLBACK_CATALOG.lst_101, id });
-      } finally {
-        setLoading(false);
-      }
-    };
+  const loadListing = useCallback(() => api.get(`/listings/${id}`), [id]);
+  const listing = useResource(loadListing);
+  const loadReviews = useCallback(() => apiList(`/listings/${id}/reviews`, { query: { limit: 5 } }), [id]);
+  const reviews = useResource(loadReviews, { items: [], meta: {} });
 
-    fetchDetail();
-  }, [id]);
+  const endDate = addDays(startDate, Math.max(1, days) - 1);
+  const loadAvailability = useCallback(
+    () => api.get(`/listings/${id}/availability`, { startDate, endDate }),
+    [id, startDate, endDate],
+  );
+  const availability = useResource(loadAvailability);
 
-  if (loading || !item) {
-    return <div className="panel-box">Loading listing details...</div>;
-  }
+  if (listing.loading) return <Loading label="Loading listing details..." />;
+  if (listing.error) return <ErrorBanner error={listing.error} onRetry={listing.reload} />;
 
-  const rentSubtotal = item.pricePerDay * qty * days;
-  const depositSubtotal = (item.depositPerUnit || 0) * qty;
+  const item = listing.data;
+  const images = item.images?.length ? item.images : [{ url: imageOf(item) }];
+  const freeQty = availability.data ? Math.min(...availability.data.days.map((d) => d.free)) : null;
+  const vendor = item.vendorId;
+  const isRental = item.type === 'rental';
 
-  const handleAddAndProceed = () => {
-    addToCart({ ...item, qty, days });
+  const handleAdd = () => {
+    addItem({ ...item, id: item.id, image: imageOf(item) }, qty);
     setAdded(true);
-    setTimeout(() => navigate('/cart'), 450);
+    setTimeout(() => navigate('/cart', { state: { startDate, days } }), 450);
   };
 
   return (
     <div style={{ maxWidth: '960px', margin: '0 auto' }}>
-      <Link
-        to="/"
-        style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', fontSize: '0.82rem', fontWeight: '700', color: '#475569', textDecoration: 'none', marginBottom: '1rem' }}
-      >
+      <Link to="/" className="back-link">
         <ArrowLeft size={15} /> Back to Catalog
       </Link>
 
-      <div className="panel-box" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: '1.5rem' }}>
+      <div className="panel-box detail-grid">
         <div>
-          <img
-            src={item.image}
-            alt={item.title}
-            style={{ width: '100%', height: '320px', objectFit: 'cover', borderRadius: '0.65rem', border: '1px solid #e2e8f0' }}
-          />
-          <div style={{ display: 'flex', gap: '0.75rem', marginTop: '0.75rem', fontSize: '0.78rem', color: '#475569', flexWrap: 'wrap' }}>
-            <span style={{ display: 'flex', alignItems: 'center', gap: '0.25rem' }}>
-              <Star size={14} color="#f59e0b" fill="#f59e0b" /> <strong>{item.rating}</strong> ({item.reviewsCount} reviews)
+          <img src={images[photo]?.url} alt={item.title} className="detail-image" />
+          {images.length > 1 && (
+            <div className="thumb-row">
+              {images.map((img, i) => (
+                <button key={img.url} type="button" onClick={() => setPhoto(i)} className={i === photo ? 'active' : ''}>
+                  <img src={img.url} alt={`${item.title} ${i + 1}`} />
+                </button>
+              ))}
+            </div>
+          )}
+          <div className="detail-badges">
+            <span>
+              <Star size={14} color="#f59e0b" fill="#f59e0b" /> <strong>{item.ratingAvg || 'New'}</strong> (
+              {item.ratingCount} reviews)
             </span>
-            <span style={{ display: 'flex', alignItems: 'center', gap: '0.25rem' }}>
-              <MapPin size={14} color="#d97706" /> {item.distanceKm} km away in Jaipur
-            </span>
-            <span style={{ display: 'flex', alignItems: 'center', gap: '0.25rem' }}>
-              <ShieldCheck size={14} color="#16a34a" /> Photo-Verified Handover
+            <span>
+              <ShieldCheck size={14} color="#16a34a" /> Photo-verified handover
             </span>
           </div>
         </div>
 
-        <div style={{ display: 'flex', flexDirection: 'column', justifyContent: 'space-between', gap: '1rem' }}>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
           <div>
-            <span style={{ fontSize: '0.72rem', fontWeight: '800', color: '#d97706', textTransform: 'uppercase' }}>
-              {item.category}
-            </span>
-            <h1 style={{ fontSize: '1.45rem', fontWeight: '800', marginTop: '0.2rem' }}>{item.title}</h1>
-            <p style={{ fontSize: '0.8rem', color: '#64748b', marginTop: '0.2rem' }}>
-              Vendor: <strong>{item.vendorName}</strong> • {item.stock} units available
+            <span className="card-category">{item.categoryId?.name}</span>
+            <h1
+              style={{
+                fontSize: '1.45rem',
+                fontWeight: '800',
+                marginTop: '0.2rem',
+              }}
+            >
+              {item.title}
+            </h1>
+            <p className="muted" style={{ marginTop: '0.2rem' }}>
+              Vendor:{' '}
+              <strong>
+                {vendor?.businessName} {vendor?.ratingAvg ? `(${vendor.ratingAvg}★)` : ''}
+              </strong>
+              {isRental && ` • ${item.quantity} units in stock`}
             </p>
-            <p style={{ fontSize: '0.86rem', color: '#334155', lineHeight: 1.55, marginTop: '0.85rem' }}>
+            <p
+              style={{
+                fontSize: '0.86rem',
+                color: '#334155',
+                lineHeight: 1.55,
+                marginTop: '0.85rem',
+              }}
+            >
               {item.description}
             </p>
           </div>
 
-          <div style={{ background: '#f8fafc', padding: '1rem', borderRadius: '0.6rem', border: '1px solid #e2e8f0', display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <div>
-                <span style={{ fontSize: '1.35rem', fontWeight: '800' }}>₹{item.pricePerDay}</span>
-                <span style={{ fontSize: '0.78rem', color: '#64748b' }}> / day</span>
+          {isRental ? (
+            <div className="booking-box">
+              <div className="booking-box-head">
+                <div>
+                  <span style={{ fontSize: '1.35rem', fontWeight: '800' }}>{rupees(item.pricePerDay)}</span>
+                  <span className="muted"> / day</span>
+                </div>
+                <span className="pill pill-wait">Deposit {rupees(item.depositPerUnit)}/unit</span>
               </div>
-              <span style={{ fontSize: '0.78rem', background: '#fef3c7', color: '#92400e', padding: '0.25rem 0.55rem', borderRadius: '0.35rem', fontWeight: '700' }}>
-                Deposit: ₹{item.depositPerUnit}/unit
-              </span>
+
+              <div className="form-grid-3">
+                <label>
+                  Quantity
+                  <input
+                    type="number"
+                    min={1}
+                    max={item.quantity}
+                    value={qty}
+                    onChange={(e) => setQty(Math.max(1, Number(e.target.value)))}
+                  />
+                </label>
+                <label>
+                  <Calendar size={13} style={{ display: 'inline', marginRight: '4px' }} />
+                  Start date
+                  <input
+                    type="date"
+                    min={daysFromToday(0)}
+                    value={startDate}
+                    onChange={(e) => setStartDate(e.target.value)}
+                  />
+                </label>
+                <label>
+                  Days
+                  <input
+                    type="number"
+                    min={item.minDays || 1}
+                    max={item.maxDays || 30}
+                    value={days}
+                    onChange={(e) => setDays(Math.max(1, Number(e.target.value)))}
+                  />
+                </label>
+              </div>
+
+              <div className="availability-line">
+                <Package size={14} />
+                {availability.loading
+                  ? 'Checking availability...'
+                  : freeQty === null
+                    ? 'Could not check availability'
+                    : freeQty >= qty
+                      ? `${freeQty} available from ${shortDate(startDate)} to ${shortDate(endDate)}`
+                      : `Only ${freeQty} available for these dates`}
+              </div>
+
+              <div className="booking-box-totals">
+                <span>
+                  Rent ({qty} × {days}d): <strong>{rupees(item.pricePerDay * qty * days)}</strong>
+                </span>
+                <span>
+                  Deposit: <strong>{rupees((item.depositPerUnit || 0) * qty)}</strong>
+                </span>
+              </div>
+
+              <button
+                type="button"
+                onClick={handleAdd}
+                className="btn-primary"
+                style={{
+                  width: '100%',
+                  justifyContent: 'center',
+                  padding: '0.75rem',
+                }}
+                disabled={(user && user.role !== 'customer') || (freeQty !== null && freeQty < qty)}
+              >
+                {added ? (
+                  <>
+                    <Check size={16} /> Added! Opening Cart...
+                  </>
+                ) : (
+                  <>
+                    <ShoppingCart size={16} /> Add to Cart & Proceed
+                  </>
+                )}
+              </button>
+              {user && user.role !== 'customer' && <small className="muted">Log in as a customer to book.</small>}
             </div>
-
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.65rem', fontSize: '0.8rem' }}>
-              <label style={{ fontWeight: '600' }}>
-                Quantity
-                <input
-                  type="number"
-                  min={1}
-                  max={item.stock || 10}
-                  value={qty}
-                  onChange={(e) => setQty(Math.max(1, Number(e.target.value)))}
-                  style={{ width: '100%', marginTop: '0.25rem', padding: '0.45rem', borderRadius: '0.4rem', border: '1px solid #cbd5e1' }}
-                />
-              </label>
-              <label style={{ fontWeight: '600' }}>
-                <Calendar size={13} style={{ display: 'inline', marginRight: '4px' }} />
-                Rental Days
-                <input
-                  type="number"
-                  min={1}
-                  max={30}
-                  value={days}
-                  onChange={(e) => setDays(Math.max(1, Number(e.target.value)))}
-                  style={{ width: '100%', marginTop: '0.25rem', padding: '0.45rem', borderRadius: '0.4rem', border: '1px solid #cbd5e1' }}
-                />
-              </label>
+          ) : (
+            <div className="booking-box">
+              <p style={{ fontWeight: 800, fontSize: '1.1rem' }}>
+                {rupees(item.priceFrom)} – {rupees(item.priceTo)}{' '}
+                <span className="muted">{item.priceUnit?.replaceAll('_', ' ')}</span>
+              </p>
+              {item.capacity?.max && <p className="muted">Up to {item.capacity.max} guests</p>}
+              <Link to="/quotes" className="btn-primary" style={{ justifyContent: 'center' }}>
+                Post a requirement for a quote
+              </Link>
             </div>
+          )}
 
-            <div style={{ fontSize: '0.8rem', color: '#475569', borderTop: '1px solid #e2e8f0', paddingTop: '0.6rem', display: 'flex', justifyContent: 'space-between' }}>
-              <span>Rent ({qty} × {days}d): <strong>₹{rentSubtotal}</strong></span>
-              <span>Refundable Deposit: <strong>₹{depositSubtotal}</strong></span>
-            </div>
-
-            <button type="button" onClick={handleAddAndProceed} className="btn-primary" style={{ width: '100%', justifyContent: 'center', padding: '0.75rem' }}>
-              {added ? (
-                <>
-                  <Check size={16} /> Added! Opening Cart...
-                </>
-              ) : (
-                <>
-                  <ShoppingCart size={16} /> Add to Cart & Proceed
-                </>
-              )}
-            </button>
-          </div>
-
-          <p style={{ fontSize: '0.75rem', color: '#64748b', display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
-            <Truck size={14} color="#d97706" /> Doorstep Jaipur delivery & setup selectable at checkout.
-          </p>
+          {isRental && (
+            <p className="muted" style={{ display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
+              <Truck size={14} color="#d97706" />
+              {item.delivery?.available ? 'Doorstep delivery available' : 'Self pickup only'}
+              {item.setup?.available ? ' • Setup service available' : ''}
+            </p>
+          )}
         </div>
+      </div>
+
+      <div className="panel-box">
+        <h2
+          style={{
+            fontSize: '1.05rem',
+            fontWeight: 800,
+            marginBottom: '0.75rem',
+          }}
+        >
+          Reviews
+        </h2>
+        <ErrorBanner error={reviews.error} />
+        {reviews.data.items.length === 0 && <p className="muted">No reviews yet.</p>}
+        {reviews.data.items.map((r) => (
+          <div key={r.id} className="review-row">
+            <strong>{'★'.repeat(r.rating)}</strong>{' '}
+            <span className="muted">
+              by {r.customer.name} on {shortDate(r.createdAt)}
+            </span>
+            {r.text && <p>{r.text}</p>}
+          </div>
+        ))}
       </div>
     </div>
   );

@@ -1,59 +1,67 @@
-import React, { useState } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
-import { User, Store, ShieldCheck, Lock, Mail, Building2, AlertCircle } from 'lucide-react';
-import { useAuth } from '../context/AuthContext';
+import { useState } from 'react';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { User, Store, ShieldCheck, Lock, Mail, Building2, Phone } from 'lucide-react';
+import { useAuth } from '../hooks/useAuth';
+import { api } from '../services/api';
+import { ErrorBanner } from '../components/Feedback';
 
-const API_URL = `${import.meta.env.VITE_API_URL || 'http://localhost:5000/api/v1'}/auth`;
+const ROLES = [
+  { id: 'customer', label: 'Customer', Icon: User },
+  { id: 'vendor', label: 'Vendor', Icon: Store },
+  { id: 'admin', label: 'Admin', Icon: ShieldCheck },
+];
+
+const EMPTY_FORM = {
+  name: '',
+  email: '',
+  password: '',
+  phone: '',
+  businessName: '',
+  adminCode: '',
+  consent: false,
+};
 
 export default function AuthPage() {
   const [searchParams] = useSearchParams();
   const [isRegister, setIsRegister] = useState(false);
   const [role, setRole] = useState(searchParams.get('role') || 'customer');
-  const [form, setForm] = useState({
-    name: '',
-    email: '',
-    password: '',
-    businessName: '',
-    adminCode: '',
-  });
-  const [error, setError] = useState('');
+  const [form, setForm] = useState(EMPTY_FORM);
+  const [error, setError] = useState(null);
   const [loading, setLoading] = useState(false);
 
   const { saveSession } = useAuth();
   const navigate = useNavigate();
+  const field = (key) => (e) =>
+    setForm({
+      ...form,
+      [key]: e.target.type === 'checkbox' ? e.target.checked : e.target.value,
+    });
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    setError('');
+    setError(null);
     setLoading(true);
-
     try {
-      const endpoint = isRegister ? `${API_URL}/register` : `${API_URL}/login`;
-      const res = await fetch(endpoint, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        credentials: 'include',
-        body: JSON.stringify({ ...form, role }),
-      });
-
-      const data = await res.json();
-      if (!res.ok) {
-        throw new Error(data.message || 'Authentication failed');
-      }
-
-      const loggedInUser = data.user || {
-        name: form.name || form.email.split('@')[0],
-        email: form.email,
-        role,
-      };
-
-      saveSession(loggedInUser);
-
-      if (loggedInUser.role === 'vendor') navigate('/vendor');
-      else if (loggedInUser.role === 'admin') navigate('/admin');
-      else navigate('/');
+      const body = isRegister
+        ? {
+            name: form.name,
+            email: form.email,
+            password: form.password,
+            phone: form.phone || undefined,
+            role,
+            businessName: role === 'vendor' ? form.businessName : undefined,
+            adminCode: role === 'admin' ? form.adminCode : undefined,
+            consent: form.consent,
+          }
+        : { email: form.email, password: form.password, role };
+      const data = await api.post(isRegister ? '/auth/register' : '/auth/login', body);
+      saveSession(data.user);
+      if (data.user.role === 'vendor')
+        navigate(data.user.vendorStatus === 'approved' ? '/vendor' : '/vendor/onboarding');
+      else if (data.user.role === 'admin') navigate('/admin');
+      else navigate(searchParams.get('next') || '/');
     } catch (err) {
-      setError(err.message);
+      setError(err);
     } finally {
       setLoading(false);
     }
@@ -62,37 +70,36 @@ export default function AuthPage() {
   return (
     <div style={{ maxWidth: '430px', margin: '2rem auto' }}>
       <div className="panel-box" style={{ padding: '2rem' }}>
-        <h1 style={{ fontSize: '1.45rem', fontWeight: '800', textAlign: 'center', marginBottom: '0.25rem' }}>
+        <h1
+          style={{
+            fontSize: '1.45rem',
+            fontWeight: '800',
+            textAlign: 'center',
+            marginBottom: '0.25rem',
+          }}
+        >
           {isRegister ? 'Create Utsav Account' : 'Sign In to Utsav'}
         </h1>
-        <p style={{ fontSize: '0.8rem', color: '#64748b', textAlign: 'center', marginBottom: '1.25rem' }}>
+        <p
+          style={{
+            fontSize: '0.8rem',
+            color: '#64748b',
+            textAlign: 'center',
+            marginBottom: '1.25rem',
+          }}
+        >
           Select your role to continue
         </p>
 
-        {/* Role Selector */}
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '0.4rem', background: '#f1f5f9', padding: '0.35rem', borderRadius: '0.5rem', marginBottom: '1.25rem' }}>
-          {[
-            { id: 'customer', label: 'Customer', Icon: User },
-            { id: 'vendor', label: 'Vendor', Icon: Store },
-            { id: 'admin', label: 'Admin', Icon: ShieldCheck },
-          ].map(({ id, label, Icon }) => (
+        <div className="segmented">
+          {ROLES.map(({ id, label, Icon }) => (
             <button
               key={id}
               type="button"
-              onClick={() => { setRole(id); setError(''); }}
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                gap: '0.35rem',
-                padding: '0.5rem',
-                borderRadius: '0.4rem',
-                border: 'none',
-                fontSize: '0.8rem',
-                fontWeight: '700',
-                cursor: 'pointer',
-                background: role === id ? '#0f172a' : 'transparent',
-                color: role === id ? '#f59e0b' : '#475569',
+              className={role === id ? 'active' : ''}
+              onClick={() => {
+                setRole(id);
+                setError(null);
               }}
             >
               <Icon size={14} /> {label}
@@ -100,21 +107,20 @@ export default function AuthPage() {
           ))}
         </div>
 
-        {error && (
-          <div style={{ background: '#fef2f2', border: '1px solid #fecaca', color: '#b91c1c', padding: '0.6rem 0.75rem', borderRadius: '0.45rem', fontSize: '0.8rem', display: 'flex', alignItems: 'center', gap: '0.4rem', marginBottom: '1rem' }}>
-            <AlertCircle size={15} /> {error}
-          </div>
-        )}
+        <ErrorBanner error={error} />
 
         <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
           {isRegister && (
             <div>
-              <label style={labelStyle}>Full Name</label>
+              <label style={labelStyle} htmlFor="auth-name">
+                Full Name
+              </label>
               <input
+                id="auth-name"
                 type="text"
                 placeholder="e.g. Aarav Sharma"
                 value={form.name}
-                onChange={(e) => setForm({ ...form, name: e.target.value })}
+                onChange={field('name')}
                 style={inputStyle}
                 required
               />
@@ -123,80 +129,148 @@ export default function AuthPage() {
 
           {isRegister && role === 'vendor' && (
             <div>
-              <label style={labelStyle}>
+              <label style={labelStyle} htmlFor="auth-business">
                 <Building2 size={13} style={{ display: 'inline', marginRight: '4px' }} />
                 Business / Shop Name
               </label>
               <input
+                id="auth-business"
                 type="text"
                 placeholder="e.g. Royal Decorators Jaipur"
                 value={form.businessName}
-                onChange={(e) => setForm({ ...form, businessName: e.target.value })}
+                onChange={field('businessName')}
                 style={inputStyle}
                 required
+                minLength={2}
               />
             </div>
           )}
 
           <div>
-            <label style={labelStyle}>
+            <label style={labelStyle} htmlFor="auth-email">
               <Mail size={13} style={{ display: 'inline', marginRight: '4px' }} />
               Email Address
             </label>
             <input
+              id="auth-email"
               type="email"
               placeholder={`${role}@utsavrent.in`}
               value={form.email}
-              onChange={(e) => setForm({ ...form, email: e.target.value })}
+              onChange={field('email')}
               style={inputStyle}
               required
             />
           </div>
 
           <div>
-            <label style={labelStyle}>
+            <label style={labelStyle} htmlFor="auth-password">
               <Lock size={13} style={{ display: 'inline', marginRight: '4px' }} />
               Password
             </label>
             <input
+              id="auth-password"
               type="password"
-              placeholder="••••••••"
+              placeholder="At least 8 characters"
               value={form.password}
-              onChange={(e) => setForm({ ...form, password: e.target.value })}
+              onChange={field('password')}
               style={inputStyle}
               required
+              minLength={isRegister ? 8 : 1}
             />
           </div>
 
+          {isRegister && (
+            <div>
+              <label style={labelStyle} htmlFor="auth-phone">
+                <Phone size={13} style={{ display: 'inline', marginRight: '4px' }} />
+                Mobile (optional)
+              </label>
+              <input
+                id="auth-phone"
+                type="tel"
+                placeholder="98290 12345"
+                value={form.phone}
+                onChange={field('phone')}
+                style={inputStyle}
+              />
+            </div>
+          )}
+
           {isRegister && role === 'admin' && (
             <div>
-              <label style={labelStyle}>Admin Secret Key</label>
+              <label style={labelStyle} htmlFor="auth-admin-code">
+                Admin Secret Key
+              </label>
               <input
+                id="auth-admin-code"
                 type="password"
                 placeholder="Enter admin key"
                 value={form.adminCode}
-                onChange={(e) => setForm({ ...form, adminCode: e.target.value })}
+                onChange={field('adminCode')}
                 style={inputStyle}
                 required
               />
             </div>
           )}
 
-          <button type="submit" disabled={loading} className="btn-primary" style={{ width: '100%', justifyContent: 'center', padding: '0.7rem', marginTop: '0.25rem' }}>
-            {loading ? 'Please wait...' : isRegister ? `Register as ${role.toUpperCase()}` : `Login as ${role.toUpperCase()}`}
+          {isRegister && (
+            <label className="consent">
+              <input type="checkbox" checked={form.consent} onChange={field('consent')} required />
+              <span>
+                I agree to the Utsav Rent terms and privacy policy, and consent to my data being used to provide
+                bookings, as required by India's Digital Personal Data Protection Act, 2023.
+              </span>
+            </label>
+          )}
+
+          <button
+            type="submit"
+            disabled={loading}
+            className="btn-primary"
+            style={{
+              width: '100%',
+              justifyContent: 'center',
+              padding: '0.7rem',
+              marginTop: '0.25rem',
+            }}
+          >
+            {loading
+              ? 'Please wait...'
+              : isRegister
+                ? `Register as ${role.toUpperCase()}`
+                : `Login as ${role.toUpperCase()}`}
           </button>
         </form>
 
-        <div style={{ textAlign: 'center', marginTop: '1.25rem', fontSize: '0.8rem', color: '#475569' }}>
+        <div
+          style={{
+            textAlign: 'center',
+            marginTop: '1.25rem',
+            fontSize: '0.8rem',
+            color: '#475569',
+          }}
+        >
           {isRegister ? 'Already have an account?' : "Don't have an account?"}{' '}
           <button
             type="button"
-            onClick={() => { setIsRegister(!isRegister); setError(''); }}
-            style={{ background: 'none', border: 'none', color: '#d97706', fontWeight: '700', cursor: 'pointer', textDecoration: 'underline' }}
+            onClick={() => {
+              setIsRegister(!isRegister);
+              setError(null);
+            }}
+            className="link-button strong"
           >
             {isRegister ? 'Login here' : 'Register now'}
           </button>
         </div>
+        <p
+          style={{
+            textAlign: 'center',
+            marginTop: '0.75rem',
+            fontSize: '0.75rem',
+          }}
+        >
+          <Link to="/">Continue browsing without an account</Link>
+        </p>
       </div>
     </div>
   );
