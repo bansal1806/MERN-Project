@@ -131,6 +131,18 @@ describe('chat', () => {
 
     const history = await api.get(`/api/v1/threads/${bookingId}/messages`).set('Cookie', m.vendor).expect(200);
     expect(history.body.data).toHaveLength(1);
+
+    const vendorInbox = await api.get('/api/v1/notifications').set('Cookie', m.vendor).expect(200);
+    const toVendor = vendorInbox.body.data.find((n) => n.type === 'message' && n.data?.threadId === bookingId);
+    expect(toVendor.link).toBe(`/vendor/bookings/${bookingId}`);
+    await api
+      .post(`/api/v1/threads/${bookingId}/messages`)
+      .set('Cookie', m.vendor)
+      .send({ body: 'Reply from the vendor' })
+      .expect(201);
+    const customerInbox = await api.get('/api/v1/notifications').set('Cookie', m.customer).expect(200);
+    const toCustomer = customerInbox.body.data.find((n) => n.type === 'message' && n.data?.threadId === bookingId);
+    expect(toCustomer.link).toBe(`/bookings/${bookingId}`);
   });
 
   test('outsiders cannot read or join a thread', async () => {

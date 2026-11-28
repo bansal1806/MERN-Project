@@ -1,5 +1,5 @@
 import rateLimit from 'express-rate-limit';
-import { isTest } from '../config/env.js';
+import { env, isTest } from '../config/env.js';
 import { settings } from '../config/settings.js';
 import { AppError } from '../utils/AppError.js';
 import { MINUTE } from '../utils/dates.js';
@@ -22,7 +22,7 @@ function limiter({ windowMs, limit, code, message, skipInTests = false, skipSucc
 
 export const apiLimiter = limiter({
   windowMs: MINUTE,
-  limit: 100,
+  limit: env.API_RATE_LIMIT,
   code: 'RATE_LIMITED',
   message: 'Too many requests, please slow down',
   skipInTests: true,

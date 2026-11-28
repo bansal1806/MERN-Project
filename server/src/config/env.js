@@ -11,6 +11,7 @@ const envSchema = z
     NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
     PORT: z.coerce.number().default(5000),
     TRUST_PROXY_HOPS: z.coerce.number().int().min(0).max(5).default(1),
+    API_RATE_LIMIT: z.coerce.number().int().min(10).max(100000).default(100),
     MONGODB_URI: z.string().min(1, 'MONGODB_URI is required'),
     CLIENT_URL: z.string().default('http://localhost:5173'),
     JWT_ACCESS_SECRET: secret('JWT_ACCESS_SECRET'),

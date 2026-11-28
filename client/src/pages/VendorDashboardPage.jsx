@@ -1,12 +1,11 @@
 import { useCallback, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import {
   LayoutDashboard,
   Package,
   CalendarDays,
   ClipboardList,
   FileText,
-  Plus,
   Pause,
   Play,
   Check,
@@ -18,6 +17,8 @@ import {
   Scale,
   UserCog,
   ExternalLink,
+  Pencil,
+  BellRing,
 } from 'lucide-react';
 import { api, apiList } from '../services/api';
 import { useResource } from '../hooks/useResource';
@@ -28,9 +29,11 @@ import PhotoUploader from '../components/PhotoUploader';
 import ChatPanel from '../components/ChatPanel';
 import DisputePanel from '../components/DisputePanel';
 import AddressSearch from '../components/AddressSearch';
+import ListingEditor from '../components/ListingEditor';
 
 const TABS = [
-  { id: 'overview', label: 'Earnings', icon: LayoutDashboard },
+  { id: 'home', label: 'Today', icon: LayoutDashboard },
+  { id: 'earnings', label: 'Earnings', icon: IndianRupee },
   { id: 'orders', label: 'Orders', icon: ClipboardList },
   { id: 'listings', label: 'Listings', icon: Package },
   { id: 'calendar', label: 'Calendar', icon: CalendarDays },
@@ -38,22 +41,17 @@ const TABS = [
   { id: 'profile', label: 'Shop profile', icon: UserCog },
 ];
 const MIN_PHOTOS = 3;
-const NEW_LISTING = {
-  type: 'rental',
-  categoryId: '',
-  title: '',
-  description: '',
-  quantity: 1,
-  pricePerDay: '',
-  depositPerUnit: '',
-  deliveryFee: '',
-  setupFee: '',
-  priceFrom: '',
-  priceTo: '',
-  priceUnit: 'per_event',
-};
+const PATH_TABS = { bookings: 'orders', requirements: 'quotes' };
 
-function Overview() {
+function useVendorTab() {
+  const location = useLocation();
+  const parts = location.pathname.split('/').filter(Boolean);
+  const first = parts[1] ?? '';
+  const tab = PATH_TABS[first] ?? (TABS.some((t) => t.id === first) ? first : 'home');
+  return { tab, focusId: parts[2] ?? null };
+}
+
+function Earnings() {
   const [month, setMonth] = useState(() => new Date().toISOString().slice(0, 7));
   const load = useCallback(() => api.get('/vendor/earnings', { month }), [month]);
   const earnings = useResource(load);
@@ -87,14 +85,113 @@ function Overview() {
         <div className="stat-card">
           <span>Commission rate</span>
           <strong>{Math.round((e.commissionRate ?? 0) * 100)}%</strong>
-          <small>Paid commission {rupees(e.paid.commission + e.upcoming.commission)}</small>
+          <small>Commission {rupees(e.paid.commission + e.upcoming.commission)}</small>
         </div>
       </div>
     </div>
   );
 }
 
-function OrderCard({ booking, onDone, setError, setMessage, onChat, onDispute }) {
+function HomeRow({ booking, note, onOpen }) {
+  return (
+    <button type="button" className="list-row home-row" onClick={() => onOpen(booking)}>
+      <span style={{ flex: 1, textAlign: 'left' }}>
+        <strong>{booking.bookingNo}</strong> • {itemsTitle(booking)}
+        <br />
+        <small className="muted">
+          {note} • {booking.customer?.name}
+          {booking.eventAddress?.line1 ? ` • ${booking.eventAddress.line1}` : ''}
+        </small>
+      </span>
+      <StatusPill status={booking.status} />
+    </button>
+  );
+}
+
+function Home({ onOpenOrder }) {
+  const load = useCallback(() => apiList('/vendor/bookings', { query: { limit: 50 } }), []);
+  const orders = useResource(load, { items: [], meta: {} });
+  const { reload } = orders;
+  const onStatus = useCallback(() => reload(), [reload]);
+  useSocketEvent('booking:status', onStatus);
+  const [today] = useState(() => daysFromToday(0));
+  const [tomorrow] = useState(() => daysFromToday(1));
+
+  if (orders.loading) return <Loading label="Loading today's work..." />;
+  const items = orders.data.items;
+  const dayOf = (value) => String(value).slice(0, 10);
+  const soon = (value) => [today, tomorrow].includes(dayOf(value));
+  const pending = items.filter((b) => b.status === 'pending_vendor');
+  const deliveries = items.filter((b) => b.status === 'confirmed' && soon(b.startDate));
+  const overdue = items.filter((b) => b.status === 'confirmed' && dayOf(b.startDate) < today);
+  const pickups = items.filter((b) => b.status === 'in_use' && dayOf(b.endDate) <= tomorrow);
+  const when = (value) =>
+    dayOf(value) === today ? 'today' : dayOf(value) === tomorrow ? 'tomorrow' : shortDate(value);
+
+  return (
+    <div className="stack">
+      <ErrorBanner error={orders.error} onRetry={reload} />
+      <div className="stat-grid">
+        <div className="stat-card">
+          <span>Waiting for you</span>
+          <strong>{pending.length}</strong>
+          <small>Accept within 6 hours or they auto-cancel</small>
+        </div>
+        <div className="stat-card">
+          <span>Deliveries today and tomorrow</span>
+          <strong>{deliveries.length + overdue.length}</strong>
+          <small>Upload 3 delivery photos at handover</small>
+        </div>
+        <div className="stat-card">
+          <span>Pickups due</span>
+          <strong>{pickups.length}</strong>
+          <small>Upload return photos and mark condition</small>
+        </div>
+      </div>
+
+      <div className="panel-box" style={{ marginBottom: 0 }}>
+        <h2 className="panel-title">
+          <BellRing size={16} color="#d97706" /> New booking requests
+        </h2>
+        {pending.length === 0 ? (
+          <p className="muted">No requests waiting.</p>
+        ) : (
+          pending.map((b) => (
+            <HomeRow key={b.id} booking={b} note={`Starts ${when(b.startDate)}`} onOpen={onOpenOrder} />
+          ))
+        )}
+      </div>
+
+      <div className="panel-box" style={{ marginBottom: 0 }}>
+        <h2 className="panel-title">
+          <Truck size={16} color="#d97706" /> Deliveries and pickups
+        </h2>
+        {deliveries.length + pickups.length + overdue.length === 0 ? (
+          <p className="muted">Nothing to deliver or pick up today or tomorrow.</p>
+        ) : (
+          <>
+            {overdue.map((b) => (
+              <HomeRow
+                key={b.id}
+                booking={b}
+                note={`Delivery overdue since ${shortDate(b.startDate)}`}
+                onOpen={onOpenOrder}
+              />
+            ))}
+            {deliveries.map((b) => (
+              <HomeRow key={b.id} booking={b} note={`Deliver ${when(b.startDate)}`} onOpen={onOpenOrder} />
+            ))}
+            {pickups.map((b) => (
+              <HomeRow key={b.id} booking={b} note={`Pick up ${when(b.endDate)}`} onOpen={onOpenOrder} />
+            ))}
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function OrderCard({ booking, focused, onDone, setError, setMessage, onChat, onDispute }) {
   const [photos, setPhotos] = useState([]);
   const [condition, setCondition] = useState('good');
   const [claim, setClaim] = useState('');
@@ -120,7 +217,7 @@ function OrderCard({ booking, onDone, setError, setMessage, onChat, onDispute })
   };
 
   return (
-    <div className="panel-box" style={{ marginBottom: 0 }}>
+    <div className={`panel-box ${focused ? 'focused' : ''}`} style={{ marginBottom: 0 }}>
       <div className="booking-head">
         <div>
           <span className="booking-no">{booking.bookingNo}</span>
@@ -254,7 +351,7 @@ function OrderCard({ booking, onDone, setError, setMessage, onChat, onDispute })
   );
 }
 
-function Orders({ onChat, onDispute }) {
+function Orders({ focusId, onChat, onDispute }) {
   const [error, setError] = useState(null);
   const [message, setMessage] = useState('');
   const load = useCallback(() => apiList('/vendor/bookings', { query: { limit: 50 } }), []);
@@ -264,15 +361,22 @@ function Orders({ onChat, onDispute }) {
   useSocketEvent('booking:status', onStatus);
 
   if (orders.loading) return <Loading label="Loading orders..." />;
+  const items = focusId
+    ? [...orders.data.items].sort((a, b) => (a.id === focusId ? -1 : b.id === focusId ? 1 : 0))
+    : orders.data.items;
   return (
     <div className="stack">
       <SuccessBanner message={message} />
       <ErrorBanner error={orders.error || error} onRetry={orders.error ? reload : undefined} />
       {orders.data.items.length === 0 && <Empty title="No orders yet">Bookings from customers appear here.</Empty>}
-      {orders.data.items.map((b) => (
+      {focusId && !items.some((b) => b.id === focusId) && (
+        <p className="warn">That booking is not in your latest 50 orders.</p>
+      )}
+      {items.map((b) => (
         <OrderCard
           key={b.id}
           booking={b}
+          focused={b.id === focusId}
           onDone={reload}
           setError={setError}
           setMessage={setMessage}
@@ -284,143 +388,10 @@ function Orders({ onChat, onDispute }) {
   );
 }
 
-function ListingForm({ categories, onCreated }) {
-  const [form, setForm] = useState(NEW_LISTING);
-  const [images, setImages] = useState([]);
-  const [error, setError] = useState(null);
-  const set = (key) => (e) => setForm({ ...form, [key]: e.target.value });
-  const rental = form.type === 'rental';
-  const choices = categories.filter((c) => !c.type || c.type === form.type);
-
-  const submit = async (e) => {
-    e.preventDefault();
-    setError(null);
-    const base = {
-      type: form.type,
-      categoryId: form.categoryId,
-      title: form.title,
-      description: form.description,
-      images: images.filter((i) => i.url).map((i) => ({ url: i.url, publicId: i.publicId })),
-    };
-    const body = rental
-      ? {
-          ...base,
-          quantity: Number(form.quantity),
-          pricePerDay: toPaise(form.pricePerDay),
-          depositPerUnit: toPaise(form.depositPerUnit || 0),
-          delivery: {
-            available: Boolean(form.deliveryFee),
-            baseFee: toPaise(form.deliveryFee || 0),
-          },
-          setup: {
-            available: Boolean(form.setupFee),
-            fee: toPaise(form.setupFee || 0),
-          },
-        }
-      : {
-          ...base,
-          priceFrom: toPaise(form.priceFrom),
-          priceTo: toPaise(form.priceTo || form.priceFrom),
-          priceUnit: form.priceUnit,
-        };
-    try {
-      await api.post('/vendor/listings', body);
-      setForm(NEW_LISTING);
-      setImages([]);
-      onCreated();
-    } catch (err) {
-      setError(err);
-    }
-  };
-
-  return (
-    <form onSubmit={submit} className="panel-box" style={{ marginBottom: 0 }}>
-      <h2 className="panel-title">
-        <Plus size={16} color="#d97706" /> New listing (goes live after admin review)
-      </h2>
-      <ErrorBanner error={error} />
-      <div className="form-grid">
-        <label>
-          Type
-          <select value={form.type} onChange={(e) => setForm({ ...form, type: e.target.value, categoryId: '' })}>
-            <option value="rental">Rental item</option>
-            <option value="service">Service (quote based)</option>
-          </select>
-        </label>
-        <label>
-          Category
-          <select required value={form.categoryId} onChange={set('categoryId')}>
-            <option value="">Choose...</option>
-            {choices.map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.name}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className="span-2">
-          Title
-          <input required minLength={3} value={form.title} onChange={set('title')} />
-        </label>
-        <label className="span-2">
-          Description
-          <textarea rows={2} value={form.description} onChange={set('description')} />
-        </label>
-        {rental ? (
-          <>
-            <label>
-              Units in stock
-              <input type="number" min={1} required value={form.quantity} onChange={set('quantity')} />
-            </label>
-            <label>
-              Price per day (₹)
-              <input type="number" min={1} required value={form.pricePerDay} onChange={set('pricePerDay')} />
-            </label>
-            <label>
-              Deposit per unit (₹)
-              <input type="number" min={0} value={form.depositPerUnit} onChange={set('depositPerUnit')} />
-            </label>
-            <label>
-              Delivery fee (₹, blank for pickup only)
-              <input type="number" min={0} value={form.deliveryFee} onChange={set('deliveryFee')} />
-            </label>
-            <label>
-              Setup fee (₹, blank if no setup)
-              <input type="number" min={0} value={form.setupFee} onChange={set('setupFee')} />
-            </label>
-          </>
-        ) : (
-          <>
-            <label>
-              Price from (₹)
-              <input type="number" min={1} required value={form.priceFrom} onChange={set('priceFrom')} />
-            </label>
-            <label>
-              Price up to (₹)
-              <input type="number" min={1} value={form.priceTo} onChange={set('priceTo')} />
-            </label>
-            <label>
-              Price unit
-              <select value={form.priceUnit} onChange={set('priceUnit')}>
-                <option value="per_event">Per event</option>
-                <option value="per_plate">Per plate</option>
-                <option value="per_night">Per night</option>
-                <option value="per_hour">Per hour</option>
-              </select>
-            </label>
-          </>
-        )}
-      </div>
-      <PhotoUploader purpose="listing" value={images} onChange={setImages} max={8} label="Listing photos" />
-      <button type="submit" className="btn-primary" style={{ marginTop: '0.75rem' }}>
-        Submit for review
-      </button>
-    </form>
-  );
-}
-
 function Listings({ categories }) {
   const [error, setError] = useState(null);
+  const [message, setMessage] = useState('');
+  const [editing, setEditing] = useState(null);
   const load = useCallback(() => apiList('/vendor/listings', { query: { limit: 50 } }), []);
   const listings = useResource(load, { items: [], meta: {} });
 
@@ -436,7 +407,28 @@ function Listings({ categories }) {
 
   return (
     <div className="stack">
-      <ListingForm categories={categories} onCreated={listings.reload} />
+      {editing ? (
+        <ListingEditor
+          key={editing.id}
+          categories={categories}
+          listing={editing}
+          onCancel={() => setEditing(null)}
+          onSaved={(saved) => {
+            setEditing(null);
+            setMessage(`${saved.title} saved.`);
+            listings.reload();
+          }}
+        />
+      ) : (
+        <ListingEditor
+          categories={categories}
+          onSaved={(saved) => {
+            setMessage(`${saved.title} sent for review.`);
+            listings.reload();
+          }}
+        />
+      )}
+      <SuccessBanner message={message} />
       <ErrorBanner error={listings.error || error} />
       {listings.loading ? (
         <Loading />
@@ -452,11 +444,24 @@ function Listings({ categories }) {
                 <br />
                 <small className="muted">
                   {l.type === 'rental'
-                    ? `${rupees(l.pricePerDay)}/day • ${l.quantity} units`
+                    ? `${rupees(l.pricePerDay)}/day • ${l.quantity} units${l.bulkPricing?.length ? ` • ${l.bulkPricing.length} bulk prices` : ''}`
                     : `${rupees(l.priceFrom)} – ${rupees(l.priceTo)}`}
                 </small>
+                {l.status === 'rejected' && l.statusReason && (
+                  <small className="warn"> • Rejected: {l.statusReason}</small>
+                )}
               </span>
               <StatusPill status={l.status} />
+              <button
+                type="button"
+                className="btn-outline small"
+                onClick={() => {
+                  setEditing(l);
+                  window.scrollTo({ top: 0, behavior: 'smooth' });
+                }}
+              >
+                <Pencil size={12} /> Edit
+              </button>
               {l.status === 'active' && (
                 <button type="button" className="btn-outline small" onClick={() => setStatus(l, 'paused')}>
                   <Pause size={12} /> Pause
@@ -565,7 +570,7 @@ function ListingCalendar({ listingId }) {
   );
 }
 
-function QuoteRequest({ requirement, onDone, onChat, setError, setMessage }) {
+function QuoteRequest({ requirement, focused, onDone, onChat, setError, setMessage }) {
   const [amount, setAmount] = useState('');
   const [note, setNote] = useState('');
   const quote = requirement.myQuote;
@@ -596,7 +601,7 @@ function QuoteRequest({ requirement, onDone, onChat, setError, setMessage }) {
   };
 
   return (
-    <div className="panel-box" style={{ marginBottom: 0 }}>
+    <div className={`panel-box ${focused ? 'focused' : ''}`} style={{ marginBottom: 0 }}>
       <div className="booking-head">
         <div>
           <span className="accent small">
@@ -647,7 +652,7 @@ function QuoteRequest({ requirement, onDone, onChat, setError, setMessage }) {
   );
 }
 
-function Quotes({ onChat }) {
+function Quotes({ focusId, onChat }) {
   const [error, setError] = useState(null);
   const [message, setMessage] = useState('');
   const load = useCallback(() => apiList('/requirements', { query: { limit: 50 } }), []);
@@ -670,6 +675,7 @@ function Quotes({ onChat }) {
         <QuoteRequest
           key={r.id}
           requirement={r}
+          focused={String(r.id) === focusId || String(r.myQuote?._id) === focusId}
           onDone={reload}
           onChat={onChat}
           setError={setError}
@@ -775,7 +781,9 @@ function ShopProfile({ vendor, onSaved }) {
 }
 
 export default function VendorDashboardPage() {
-  const [tab, setTab] = useState('overview');
+  const { tab, focusId } = useVendorTab();
+  const navigate = useNavigate();
+  const setTab = (id) => navigate(id === 'home' ? '/vendor' : `/vendor/${id}`);
   const [chat, setChat] = useState(null);
   const [disputeOf, setDisputeOf] = useState(null);
   const loadVendor = useCallback(() => api.get('/vendors/me'), []);
@@ -785,12 +793,15 @@ export default function VendorDashboardPage() {
 
   if (vendor.loading) return <Loading label="Loading your vendor account..." />;
   if (vendor.error) {
+    const needsOnboarding = [403, 404].includes(vendor.error.status);
     return (
       <div className="panel-box">
-        <ErrorBanner error={vendor.error} />
-        <Link to="/vendor/onboarding" className="btn-primary">
-          Go to vendor onboarding
-        </Link>
+        <ErrorBanner error={vendor.error} onRetry={needsOnboarding ? undefined : vendor.reload} />
+        {needsOnboarding && (
+          <Link to="/vendor/onboarding" className="btn-primary">
+            Go to vendor onboarding
+          </Link>
+        )}
       </div>
     );
   }
@@ -833,13 +844,18 @@ export default function VendorDashboardPage() {
         </div>
       </div>
 
-      {tab === 'overview' && <Overview />}
+      {tab === 'home' && <Home onOpenOrder={(b) => navigate(`/vendor/bookings/${b.id}`)} />}
+      {tab === 'earnings' && <Earnings />}
       {tab === 'orders' && (
-        <Orders onChat={openChat} onDispute={(b) => setDisputeOf({ id: b.id, title: `Dispute for ${b.bookingNo}` })} />
+        <Orders
+          focusId={focusId}
+          onChat={openChat}
+          onDispute={(b) => setDisputeOf({ id: b.id, title: `Dispute for ${b.bookingNo}` })}
+        />
       )}
       {tab === 'listings' && <Listings categories={categories.data} />}
       {tab === 'calendar' && <Calendar />}
-      {tab === 'quotes' && <Quotes onChat={openChat} />}
+      {tab === 'quotes' && <Quotes focusId={focusId} onChat={openChat} />}
       {tab === 'profile' && <ShopProfile key={v.updatedAt} vendor={v} onSaved={vendor.reload} />}
 
       {disputeOf && (

@@ -87,6 +87,8 @@ export async function searchListings(params) {
             isFeatured: 1,
             delivery: 1,
             setup: 1,
+            bulkPricing: 1,
+            location: 1,
             vendor: { id: '$vendor._id', businessName: '$vendor.businessName', ratingAvg: '$vendor.ratingAvg' },
             distanceKm: hasGeo ? { $round: [{ $divide: ['$distanceM', 1000] }, 1] } : null,
           },

@@ -101,13 +101,16 @@ export async function sendMessage(user, threadId, rawBody) {
   const json = message.toJSON();
   emitToRoom(`thread:${threadId}`, 'message:new', json);
 
+  const [customerId] = thread.participants;
   for (const participant of thread.participants) {
     if (participant.equals(user._id)) continue;
+    const isCustomer = participant.equals(customerId);
+    const path = thread.threadType === 'booking' ? `/bookings/${threadId}` : `/quotes/${threadId}`;
     await notify(participant, {
       type: 'message',
       title: `New message from ${user.name}`,
       body: body.slice(0, 120),
-      link: thread.threadType === 'booking' ? `/bookings/${threadId}` : `/quotes/${threadId}`,
+      link: isCustomer ? (thread.threadType === 'booking' ? path : '/quotes') : `/vendor${path}`,
       data: { threadId },
     });
   }

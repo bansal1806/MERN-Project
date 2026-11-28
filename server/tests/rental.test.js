@@ -181,6 +181,8 @@ describe('catalogue', () => {
 
   test('search by distance, text and category counts', async () => {
     const near = await api.get('/api/v1/listings?lat=26.8549&lng=75.8243&radiusKm=15').expect(200);
+    expect(near.body.data[0].location.coordinates).toHaveLength(2);
+    expect(Array.isArray(near.body.data[0].bulkPricing)).toBe(true);
     expect(near.body.data).toHaveLength(1);
     expect(near.body.data[0].category).toBe('Backdrops');
     expect(near.body.data[0].distanceKm).toBeGreaterThan(0);
@@ -229,6 +231,17 @@ describe('cart, checkout and double booking', () => {
     });
     expect(amounts.commission).toBeUndefined();
     expect(cart.body.data.totals.total).toBe(amounts.total);
+
+    const burst = await Promise.all(
+      Array.from({ length: 10 }, (_, i) =>
+        api
+          .put('/api/v1/cart')
+          .set('Cookie', s.customer)
+          .send({ ...cartBody(s.addressId), protection: i % 2 === 0 }),
+      ),
+    );
+    expect(burst.map((r) => r.status)).toEqual(Array(10).fill(200));
+    await api.put('/api/v1/cart').set('Cookie', s.customer).send(cartBody(s.addressId)).expect(200);
   });
 
   test('checkout creates a booking awaiting payment with a Razorpay order', async () => {

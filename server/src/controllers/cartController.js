@@ -30,20 +30,35 @@ export async function replaceCart(req, res) {
     throw new AppError(400, 'ADDRESS_INVALID', 'Address not found in your profile');
   }
 
-  const cart = await loadCart(req.user._id);
-  cart.items = [...merged].map(([listingId, qty]) => ({ listingId, qty }));
-  if (data.startDate !== undefined) cart.startDate = data.startDate ? toDay(data.startDate) : undefined;
-  if (data.endDate !== undefined) cart.endDate = data.endDate ? toDay(data.endDate) : undefined;
-  if (data.days) {
-    if (!cart.startDate) throw new AppError(400, 'DATES_REQUIRED', 'Choose a start date along with the number of days');
-    cart.endDate = addDays(cart.startDate, data.days - 1);
+  const current = await Cart.findOne({ userId: req.user._id }).select('startDate').lean();
+  const set = { items: [...merged].map(([listingId, qty]) => ({ listingId, qty })) };
+  const unset = {};
+  const assign = (path, value) => {
+    if (value === undefined || value === null) unset[path] = '';
+    else set[path] = value;
+  };
+
+  let startDate = current?.startDate;
+  if (data.startDate !== undefined) {
+    startDate = data.startDate ? toDay(data.startDate) : undefined;
+    assign('startDate', startDate);
   }
-  if (data.fulfilment) cart.fulfilment = { ...cart.fulfilment.toObject(), ...data.fulfilment };
-  if (data.protection !== undefined) cart.protection = data.protection;
-  if (data.eventAddressId !== undefined) cart.eventAddressId = data.eventAddressId ?? undefined;
-  if (data.couponCode !== undefined) cart.couponCode = data.couponCode ? data.couponCode.toUpperCase() : undefined;
-  if (data.useCredit !== undefined) cart.useCredit = data.useCredit;
-  await cart.save();
+  if (data.endDate !== undefined) assign('endDate', data.endDate ? toDay(data.endDate) : undefined);
+  if (data.days) {
+    if (!startDate) throw new AppError(400, 'DATES_REQUIRED', 'Choose a start date along with the number of days');
+    assign('endDate', addDays(startDate, data.days - 1));
+  }
+  for (const [key, value] of Object.entries(data.fulfilment ?? {})) assign(`fulfilment.${key}`, value);
+  if (data.protection !== undefined) assign('protection', data.protection);
+  if (data.eventAddressId !== undefined) assign('eventAddressId', data.eventAddressId);
+  if (data.couponCode !== undefined) assign('couponCode', data.couponCode ? data.couponCode.toUpperCase() : null);
+  if (data.useCredit !== undefined) assign('useCredit', data.useCredit);
+
+  const cart = await Cart.findOneAndUpdate(
+    { userId: req.user._id },
+    { $set: set, ...(Object.keys(unset).length ? { $unset: unset } : {}) },
+    { new: true, upsert: true, runValidators: true, setDefaultsOnInsert: true },
+  );
 
   ok(res, await buildCartView(cart, req.user));
 }

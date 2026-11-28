@@ -1,4 +1,5 @@
 import { useCallback, useState } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
 import {
   BarChart3,
   Store,
@@ -253,7 +254,7 @@ function KycViewer({ vendor, onChanged }) {
     if (
       await action.run(() => api.patch(`/admin/vendors/${vendor.id}/status`, { status, reason }), `Vendor ${status}.`)
     )
-      onChanged();
+      onChanged(`${vendor.businessName}: vendor ${status}.`);
   };
 
   return (
@@ -323,9 +324,11 @@ function Vendors() {
   const [open, setOpen] = useState(null);
   const load = useCallback(() => apiList('/admin/vendors', { query: { status, limit: 50 } }), [status]);
   const vendors = useResource(load, { items: [], meta: {} });
+  const [notice, setNotice] = useState('');
 
   return (
     <div className="stack">
+      <SuccessBanner message={notice} />
       <select
         className="full-select"
         value={status}
@@ -361,7 +364,16 @@ function Vendors() {
             <button type="button" className="btn-outline" onClick={() => setOpen(open === v.id ? null : v.id)}>
               {open === v.id ? 'Hide KYC' : 'Review KYC'}
             </button>
-            {open === v.id && <KycViewer vendor={v} onChanged={vendors.reload} />}
+            {open === v.id && (
+              <KycViewer
+                vendor={v}
+                onChanged={(text) => {
+                  setNotice(text);
+                  setOpen(null);
+                  vendors.reload();
+                }}
+              />
+            )}
           </div>
         ))
       )}
@@ -1298,7 +1310,11 @@ const VIEWS = {
 };
 
 export default function AdminPage() {
-  const [tab, setTab] = useState('reports');
+  const location = useLocation();
+  const navigate = useNavigate();
+  const segment = location.pathname.split('/').filter(Boolean)[1];
+  const tab = VIEWS[segment] ? segment : 'reports';
+  const setTab = (id) => navigate(id === 'reports' ? '/admin' : `/admin/${id}`);
   const View = VIEWS[tab];
   return (
     <div className="stack">

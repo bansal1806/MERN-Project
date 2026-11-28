@@ -1,4 +1,4 @@
-import { Booking, Dispute, Payment } from '../models/index.js';
+import { Booking, Dispute, Payment, Review } from '../models/index.js';
 import { AppError } from '../utils/AppError.js';
 import { ok } from '../utils/respond.js';
 import { bookingRole, CONTACT_VISIBLE_STATUSES } from '../services/access.js';
@@ -61,7 +61,16 @@ export async function listMine(req, res) {
       .populate(vendorPopulate),
     Booking.countDocuments(filter),
   ]);
-  ok(res, bookings.map(withVendor), { meta: { page, limit, total } });
+  const reviewed = new Set(
+    (await Review.find({ bookingId: { $in: bookings.map((b) => b._id) } }).select('bookingId')).map((r) =>
+      String(r.bookingId),
+    ),
+  );
+  ok(
+    res,
+    bookings.map((b) => ({ ...withVendor(b), reviewed: reviewed.has(String(b._id)) })),
+    { meta: { page, limit, total } },
+  );
 }
 
 export async function getOne(req, res) {
@@ -69,13 +78,14 @@ export async function getOne(req, res) {
   if (!booking) throw new AppError(404, 'BOOKING_NOT_FOUND', 'Booking not found');
   const role = await bookingRole(req.user, { customerId: booking.customerId, vendorId: booking.vendorId._id });
   if (!role) throw new AppError(404, 'BOOKING_NOT_FOUND', 'Booking not found');
-  const [dispute, payments] = await Promise.all([
+  const [dispute, payments, review] = await Promise.all([
     Dispute.findOne({ bookingId: booking._id }),
     Payment.find({ $or: [{ bookingId: booking._id }, { bookingIds: booking._id }] })
       .select('kind amount status razorpayId razorpayOrderId createdAt')
       .sort({ createdAt: 1 }),
+    Review.exists({ bookingId: booking._id }),
   ]);
-  ok(res, { ...withVendor(booking), dispute, payments, viewerRole: role });
+  ok(res, { ...withVendor(booking), dispute, payments, reviewed: Boolean(review), viewerRole: role });
 }
 
 export async function cancel(req, res) {

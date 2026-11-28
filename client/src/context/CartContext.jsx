@@ -34,6 +34,7 @@ export function CartProvider({ children }) {
           title: listing.title,
           image: listing.image,
           pricePerDay: listing.pricePerDay,
+          bulkPricing: listing.bulkPricing ?? [],
           depositPerUnit: listing.depositPerUnit,
           maxQty: listing.quantity,
           qty,
