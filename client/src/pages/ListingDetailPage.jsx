@@ -6,6 +6,7 @@ import { useAuth } from '../hooks/useAuth';
 import { useCart } from '../hooks/useCart';
 import { useResource } from '../hooks/useResource';
 import { daysFromToday, imageOf, rupees, shortDate } from '../utils/format';
+import { unitPriceFor } from '../utils/listingForm';
 import { ErrorBanner, Loading } from '../components/Feedback';
 
 function addDays(iso, n) {
@@ -46,6 +47,8 @@ export default function ListingDetailPage() {
   const freeQty = availability.data ? Math.min(...availability.data.days.map((d) => d.free)) : null;
   const vendor = item.vendorId;
   const isRental = item.type === 'rental';
+  const unitPrice = unitPriceFor(item, qty);
+  const hasDamageChart = Object.values(item.damageChart ?? {}).some((v) => v > 0);
 
   const handleAdd = () => {
     addItem({ ...item, id: item.id, image: imageOf(item) }, qty);
@@ -167,9 +170,25 @@ export default function ListingDetailPage() {
                       : `Only ${freeQty} available for these dates`}
               </div>
 
+              {item.bulkPricing?.length > 0 && (
+                <div className="tier-table">
+                  <strong>Bulk prices</strong>
+                  <span className={unitPrice === item.pricePerDay ? 'active' : ''}>
+                    1+ units: {rupees(item.pricePerDay)}/day
+                  </span>
+                  {[...item.bulkPricing]
+                    .sort((a, b) => a.minQty - b.minQty)
+                    .map((t) => (
+                      <span key={t.minQty} className={unitPrice === t.pricePerDay && qty >= t.minQty ? 'active' : ''}>
+                        {t.minQty}+ units: {rupees(t.pricePerDay)}/day
+                      </span>
+                    ))}
+                </div>
+              )}
+
               <div className="booking-box-totals">
                 <span>
-                  Rent ({qty} × {days}d): <strong>{rupees(item.pricePerDay * qty * days)}</strong>
+                  Rent ({qty} × {days}d at {rupees(unitPrice)}): <strong>{rupees(unitPrice * qty * days)}</strong>
                 </span>
                 <span>
                   Deposit: <strong>{rupees((item.depositPerUnit || 0) * qty)}</strong>
@@ -205,7 +224,29 @@ export default function ListingDetailPage() {
                 {rupees(item.priceFrom)} – {rupees(item.priceTo)}{' '}
                 <span className="muted">{item.priceUnit?.replaceAll('_', ' ')}</span>
               </p>
-              {item.capacity?.max && <p className="muted">Up to {item.capacity.max} guests</p>}
+              {item.capacity?.max && (
+                <p className="muted">
+                  {item.capacity.min ? `${item.capacity.min} to ${item.capacity.max}` : `Up to ${item.capacity.max}`}{' '}
+                  guests
+                </p>
+              )}
+              {item.packages?.length > 0 && (
+                <div className="package-list">
+                  {item.packages.map((pkg) => (
+                    <div key={pkg.name} className="package-card">
+                      <strong>{pkg.name}</strong>
+                      <span className="accent">{rupees(pkg.price)}</span>
+                      {pkg.includes?.length > 0 && (
+                        <ul>
+                          {pkg.includes.map((inc) => (
+                            <li key={inc}>{inc}</li>
+                          ))}
+                        </ul>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
               <Link to="/quotes" className="btn-primary" style={{ justifyContent: 'center' }}>
                 Post a requirement for a quote
               </Link>
@@ -217,7 +258,16 @@ export default function ListingDetailPage() {
               <Truck size={14} color="#d97706" />
               {item.delivery?.available ? 'Doorstep delivery available' : 'Self pickup only'}
               {item.setup?.available ? ' • Setup service available' : ''}
+              {item.minDays > 1 ? ` • Minimum ${item.minDays} days` : ''}
             </p>
+          )}
+          {isRental && hasDamageChart && (
+            <div className="damage-chart">
+              <strong>Damage chart (per unit, taken from the deposit)</strong>
+              {item.damageChart.minor > 0 && <span>Minor: {rupees(item.damageChart.minor)}</span>}
+              {item.damageChart.major > 0 && <span>Major: {rupees(item.damageChart.major)}</span>}
+              {item.damageChart.totalLoss > 0 && <span>Lost or destroyed: {rupees(item.damageChart.totalLoss)}</span>}
+            </div>
           )}
         </div>
       </div>

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { Link, Navigate, useNavigate, useSearchParams } from 'react-router-dom';
 import { User, Store, ShieldCheck, Lock, Mail, Building2, Phone } from 'lucide-react';
 import { useAuth } from '../hooks/useAuth';
 import { api } from '../services/api';
@@ -29,7 +29,8 @@ export default function AuthPage() {
   const [error, setError] = useState(null);
   const [loading, setLoading] = useState(false);
 
-  const { saveSession } = useAuth();
+  const { user, saveSession } = useAuth();
+  const [signedInOnArrival] = useState(() => Boolean(user));
   const navigate = useNavigate();
   const field = (key) => (e) =>
     setForm({
@@ -66,6 +67,11 @@ export default function AuthPage() {
       setLoading(false);
     }
   };
+
+  if (signedInOnArrival && user) {
+    const home = { vendor: '/vendor', admin: '/admin' }[user.role] ?? '/';
+    return <Navigate to={searchParams.get('next') || home} replace />;
+  }
 
   return (
     <div style={{ maxWidth: '430px', margin: '2rem auto' }}>

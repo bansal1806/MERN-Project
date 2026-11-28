@@ -5,6 +5,7 @@ import { api } from '../services/api';
 import { useAuth } from '../hooks/useAuth';
 import { useResource } from '../hooks/useResource';
 import { VENDOR_TYPES } from '../utils/constants';
+import { needsApplication } from '../utils/vendorStatus';
 import { ErrorBanner, Loading, StatusPill, SuccessBanner } from '../components/Feedback';
 import AddressSearch from '../components/AddressSearch';
 import PhotoUploader from '../components/PhotoUploader';
@@ -35,9 +36,6 @@ function ExistingApplication({ vendor }) {
       {vendor.status === 'pending' && (
         <p className="muted">Our team is checking your KYC documents. This usually takes one working day.</p>
       )}
-      {vendor.status === 'rejected' && (
-        <p className="warn">Your application was rejected. Contact support to fix the documents and apply again.</p>
-      )}
       {vendor.status === 'suspended' && <p className="warn">Your vendor account is suspended. Contact support.</p>}
       {vendor.status === 'approved' && (
         <button type="button" className="btn-primary" onClick={() => navigate('/vendor')}>
@@ -49,21 +47,27 @@ function ExistingApplication({ vendor }) {
 }
 
 export default function VendorOnboardingPage() {
-  const { refreshUser } = useAuth();
-  const navigate = useNavigate();
   const load = useCallback(
     () => api.get('/vendors/me').catch((err) => (err.status === 404 ? null : Promise.reject(err))),
     [],
   );
   const existing = useResource(load);
 
+  if (existing.loading) return <Loading label="Checking your vendor application..." />;
+  if (existing.error) return <ErrorBanner error={existing.error} onRetry={existing.reload} />;
+  if (!needsApplication(existing.data)) return <ExistingApplication vendor={existing.data} />;
+  return <ApplicationForm vendor={existing.data} onSent={existing.reload} />;
+}
+
+function ApplicationForm({ vendor, onSent }) {
+  const { refreshUser } = useAuth();
   const [form, setForm] = useState({
-    businessName: '',
-    vendorType: [],
-    description: '',
-    address: '',
+    businessName: vendor?.businessName ?? '',
+    vendorType: vendor?.vendorType ?? [],
+    description: vendor?.description ?? '',
+    address: vendor?.address ?? '',
     location: null,
-    serviceRadiusKm: 25,
+    serviceRadiusKm: vendor?.serviceRadiusKm ?? 25,
     pan: '',
     gstin: '',
     upiId: '',
@@ -73,9 +77,6 @@ export default function VendorOnboardingPage() {
   const [error, setError] = useState(null);
   const [done, setDone] = useState('');
   const [submitting, setSubmitting] = useState(false);
-
-  if (existing.loading) return <Loading label="Checking your vendor application..." />;
-  if (existing.data) return <ExistingApplication vendor={existing.data} />;
 
   const set = (key) => (e) => setForm({ ...form, [key]: e.target.value });
   const toggleType = (id) =>
@@ -116,8 +117,7 @@ export default function VendorOnboardingPage() {
       });
       await refreshUser();
       setDone('Application sent. We will review your documents shortly.');
-      existing.reload();
-      navigate('/vendor/onboarding', { replace: true });
+      onSent();
     } catch (err) {
       setError(err);
     } finally {
@@ -135,6 +135,12 @@ export default function VendorOnboardingPage() {
           List your decor, tents, sound, catering or event services for customers across Jaipur. KYC is checked before
           you go live.
         </p>
+        {vendor?.status === 'rejected' && (
+          <p className="warn">
+            Your last application was rejected{vendor.statusReason ? `: ${vendor.statusReason}` : ''}. Fix the details
+            below and send it again.
+          </p>
+        )}
       </div>
 
       <ErrorBanner error={error} />

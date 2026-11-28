@@ -7,6 +7,7 @@ import { useResource } from '../hooks/useResource';
 import { api } from '../services/api';
 import { payOrder } from '../services/payments';
 import { daysFromToday, rupees } from '../utils/format';
+import { unitPriceFor } from '../utils/listingForm';
 import { ErrorBanner } from '../components/Feedback';
 
 function Row({ label, value, strong }) {
@@ -160,7 +161,9 @@ export default function CartPage() {
                 <div>
                   <h3>{item.title}</h3>
                   <p className="muted">
-                    {rupees(item.pricePerDay)}/day • Deposit {rupees(item.depositPerUnit)}
+                    {rupees(unitPriceFor(item, item.qty))}/day
+                    {unitPriceFor(item, item.qty) < item.pricePerDay ? ' (bulk price)' : ''} • Deposit{' '}
+                    {rupees(item.depositPerUnit)}
                   </p>
                 </div>
               </div>

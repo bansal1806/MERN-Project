@@ -1,6 +1,7 @@
 import { useCallback, useState } from 'react';
-import { useLocation } from 'react-router-dom';
+import { Link, useLocation, useParams } from 'react-router-dom';
 import {
+  ArrowLeft,
   Scale,
   CheckCircle,
   AlertTriangle,
@@ -17,7 +18,7 @@ import { payOrder } from '../services/payments';
 import { useAuth } from '../hooks/useAuth';
 import { useResource } from '../hooks/useResource';
 import { useSocketEvent } from '../hooks/useSocketEvent';
-import { dateRange, itemsTitle, rupees, statusLabel } from '../utils/format';
+import { dateRange, itemsTitle, rupees, shortDate, statusLabel } from '../utils/format';
 import { BOOKING_STEPS, DISPUTE_REASONS, SERVICE_STEPS } from '../utils/constants';
 import { Empty, ErrorBanner, Loading, StatusPill, SuccessBanner } from '../components/Feedback';
 import ChatPanel from '../components/ChatPanel';
@@ -60,6 +61,7 @@ function Photos({ title, urls }) {
 export default function BookingsPage() {
   const { user } = useAuth();
   const location = useLocation();
+  const { id: bookingParam } = useParams();
   const [modal, setModal] = useState(null);
   const [form, setForm] = useState({
     reason: 'missing_item',
@@ -80,7 +82,13 @@ export default function BookingsPage() {
     setModal(next);
   };
 
-  const load = useCallback(() => apiList('/bookings', { query: { limit: 50 } }), []);
+  const load = useCallback(
+    () =>
+      bookingParam
+        ? api.get(`/bookings/${bookingParam}`).then((b) => ({ items: [b], meta: { total: 1 } }))
+        : apiList('/bookings', { query: { limit: 50 } }),
+    [bookingParam],
+  );
   const bookings = useResource(load, { items: [], meta: {} });
   const { reload } = bookings;
 
@@ -169,7 +177,14 @@ export default function BookingsPage() {
   return (
     <div style={{ maxWidth: '950px', margin: '0 auto' }}>
       <div className="panel-box">
-        <h1 style={{ fontSize: '1.4rem', fontWeight: '800' }}>My Bookings & Handovers</h1>
+        {bookingParam && (
+          <Link to="/bookings" className="back-link">
+            <ArrowLeft size={15} /> All bookings
+          </Link>
+        )}
+        <h1 style={{ fontSize: '1.4rem', fontWeight: '800' }}>
+          {bookingParam ? 'Booking details' : 'My Bookings & Handovers'}
+        </h1>
         <p className="muted">Track escrow status, check delivery photos, raise problems in time and review vendors.</p>
       </div>
 
@@ -221,6 +236,15 @@ export default function BookingsPage() {
                   {new Date(b.damageClaim.respondBy).toLocaleString('en-IN')} or it is accepted automatically.
                 </span>
               </div>
+            )}
+            {st === 'returned' && b.handover?.condition === 'good' && b.amounts.deposit > 0 && (
+              <p className="good">
+                Returned in good condition. Your deposit of {rupees(b.amounts.deposit)} comes back by{' '}
+                {shortDate(new Date(b.handover.returnedAt).getTime() + 48 * 3600 * 1000)}.
+              </p>
+            )}
+            {st === 'returned' && !b.handover?.condition && (
+              <p className="muted">Picked up. The vendor is checking the items; your deposit follows a good check.</p>
             )}
             {st === 'completed' && b.depositRefund?.amount > 0 && (
               <p className="good">Deposit refunded: {rupees(b.depositRefund.amount)}</p>
@@ -295,7 +319,7 @@ export default function BookingsPage() {
                   <AlertTriangle size={14} color="#d97706" /> Report a problem
                 </button>
               )}
-              {st === 'completed' && !reviewed[b.id] && (
+              {st === 'completed' && !b.reviewed && !reviewed[b.id] && (
                 <button type="button" className="btn-dark" onClick={() => openModal({ type: 'review', booking: b })}>
                   <Star size={14} /> Write review
                 </button>
