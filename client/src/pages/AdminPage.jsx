@@ -13,6 +13,8 @@ import {
   Check,
   X,
   FileText,
+  FolderTree,
+  CreditCard,
 } from 'lucide-react';
 import {
   ResponsiveContainer,
@@ -47,6 +49,8 @@ const TABS = [
   { id: 'disputes', label: 'Disputes', icon: Scale },
   { id: 'bookings', label: 'Bookings', icon: ClipboardList },
   { id: 'payouts', label: 'Payouts', icon: Wallet },
+  { id: 'payments', label: 'Payments', icon: CreditCard },
+  { id: 'categories', label: 'Categories', icon: FolderTree },
   { id: 'coupons', label: 'Coupons', icon: Tag },
   { id: 'users', label: 'Users', icon: Users },
   { id: 'settings', label: 'Settings', icon: Settings },
@@ -734,7 +738,7 @@ const NEW_COUPON = {
 function Coupons() {
   const [form, setForm] = useState(NEW_COUPON);
   const action = useAction();
-  const load = useCallback(() => apiList('/admin/coupons', { query: { limit: 100 } }), []);
+  const load = useCallback(() => apiList('/admin/coupons', { query: { limit: 50 } }), []);
   const coupons = useResource(load, { items: [], meta: {} });
   const set = (key) => (e) => setForm({ ...form, [key]: e.target.value });
 
@@ -1046,6 +1050,238 @@ function Audit() {
   );
 }
 
+const NEW_CATEGORY = { name: '', slug: '', icon: '', sortOrder: 0, parentId: '' };
+
+const slugify = (text) =>
+  text
+    .toLowerCase()
+    .trim()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-|-$/g, '');
+
+function Categories() {
+  const [form, setForm] = useState(NEW_CATEGORY);
+  const [editing, setEditing] = useState(null);
+  const action = useAction();
+  const load = useCallback(() => api.get('/admin/categories'), []);
+  const categories = useResource(load, []);
+  const top = categories.data.filter((c) => !c.parentId);
+
+  const create = async (e) => {
+    e.preventDefault();
+    const body = {
+      name: form.name,
+      slug: form.slug || slugify(form.name),
+      icon: form.icon || undefined,
+      sortOrder: Number(form.sortOrder) || 0,
+      parentId: form.parentId || null,
+    };
+    if (await action.run(() => api.post('/admin/categories', body), `Category ${form.name} created.`)) {
+      setForm(NEW_CATEGORY);
+      categories.reload();
+    }
+  };
+
+  const update = async (c, body, success) => {
+    if (await action.run(() => api.patch(`/admin/categories/${c.id}`, body), success)) {
+      setEditing(null);
+      categories.reload();
+    }
+  };
+
+  return (
+    <div className="stack">
+      <form onSubmit={create} className="panel-box form-grid-3" style={{ marginBottom: 0 }}>
+        <label>
+          Name
+          <input
+            required
+            minLength={2}
+            value={form.name}
+            onChange={(e) => setForm({ ...form, name: e.target.value })}
+          />
+        </label>
+        <label>
+          Slug
+          <input
+            value={form.slug}
+            placeholder={slugify(form.name) || 'auto'}
+            onChange={(e) => setForm({ ...form, slug: e.target.value })}
+          />
+        </label>
+        <label>
+          Parent
+          <select value={form.parentId} onChange={(e) => setForm({ ...form, parentId: e.target.value })}>
+            <option value="">None (top level)</option>
+            {top.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.name}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label>
+          Icon (emoji)
+          <input maxLength={10} value={form.icon} onChange={(e) => setForm({ ...form, icon: e.target.value })} />
+        </label>
+        <label>
+          Sort order
+          <input
+            type="number"
+            value={form.sortOrder}
+            onChange={(e) => setForm({ ...form, sortOrder: e.target.value })}
+          />
+        </label>
+        <button type="submit" className="btn-primary" style={{ alignSelf: 'end' }}>
+          Add category
+        </button>
+      </form>
+      <Feedback action={action} resource={categories} />
+      {categories.loading ? (
+        <Loading />
+      ) : (
+        categories.data.map((c) => (
+          <div key={c.id} className="list-row">
+            <span style={{ flex: 1 }}>
+              {editing?.id === c.id ? (
+                <input
+                  aria-label="Category name"
+                  value={editing.name}
+                  onChange={(e) => setEditing({ ...editing, name: e.target.value })}
+                />
+              ) : (
+                <>
+                  {c.icon} <strong>{c.name}</strong>{' '}
+                  <small className="muted">
+                    /{c.slug}
+                    {c.parentId
+                      ? ` • under ${categories.data.find((p) => p.id === String(c.parentId))?.name ?? ''}`
+                      : ''}
+                  </small>
+                </>
+              )}
+            </span>
+            <StatusPill status={c.isActive ? 'active' : 'paused'} />
+            {editing?.id === c.id ? (
+              <button
+                type="button"
+                className="btn-primary small"
+                onClick={() => update(c, { name: editing.name }, 'Category renamed.')}
+              >
+                Save
+              </button>
+            ) : (
+              <button
+                type="button"
+                className="btn-outline small"
+                onClick={() => setEditing({ id: c.id, name: c.name })}
+              >
+                Rename
+              </button>
+            )}
+            <button
+              type="button"
+              className={c.isActive ? 'btn-danger-soft small' : 'btn-outline small'}
+              onClick={() =>
+                update(c, { isActive: !c.isActive }, c.isActive ? 'Category hidden.' : 'Category shown again.')
+              }
+            >
+              {c.isActive ? 'Hide' : 'Show'}
+            </button>
+          </div>
+        ))
+      )}
+    </div>
+  );
+}
+
+function Payments() {
+  const [kind, setKind] = useState('');
+  const [status, setStatus] = useState('');
+  const load = useCallback(
+    () =>
+      apiList('/admin/payments', {
+        query: { limit: 50, ...(kind ? { kind } : {}), ...(status ? { status } : {}) },
+      }),
+    [kind, status],
+  );
+  const payments = useResource(load, { items: [], meta: {} });
+  const loadHooks = useCallback(() => api.get('/admin/webhooks'), []);
+  const hooks = useResource(loadHooks, []);
+
+  return (
+    <div className="stack">
+      <div className="inline-form">
+        <select value={kind} onChange={(e) => setKind(e.target.value)} aria-label="Payment kind">
+          <option value="">All kinds</option>
+          <option value="charge">Customer payments</option>
+          <option value="refund">Refunds</option>
+          <option value="deposit_refund">Deposit refunds</option>
+          <option value="payout">Vendor payouts</option>
+        </select>
+        <select value={status} onChange={(e) => setStatus(e.target.value)} aria-label="Payment status">
+          <option value="">Any status</option>
+          <option value="created">Created</option>
+          <option value="success">Success</option>
+          <option value="failed">Failed</option>
+        </select>
+        <span className="muted">{payments.data.meta.total ?? 0} records</span>
+      </div>
+      <ErrorBanner error={payments.error} onRetry={payments.reload} />
+      {payments.loading ? (
+        <Loading />
+      ) : (
+        <div className="table-wrap">
+          <table className="data-table">
+            <thead>
+              <tr>
+                <th>When</th>
+                <th>Kind</th>
+                <th>Stage</th>
+                <th>Amount</th>
+                <th>Status</th>
+                <th>Razorpay reference</th>
+              </tr>
+            </thead>
+            <tbody>
+              {payments.data.items.map((p) => (
+                <tr key={p.id}>
+                  <td>{new Date(p.createdAt).toLocaleString('en-IN')}</td>
+                  <td>{statusLabel(p.kind)}</td>
+                  <td>{statusLabel(p.stage)}</td>
+                  <td>{rupees(p.amount)}</td>
+                  <td>
+                    <StatusPill status={p.status} />
+                  </td>
+                  <td>
+                    <small>{p.razorpayPaymentId || p.razorpayOrderId || p.razorpayId || '—'}</small>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          {payments.data.items.length === 0 && <p className="muted">No payments match.</p>}
+        </div>
+      )}
+
+      <div className="panel-box" style={{ marginBottom: 0 }}>
+        <h3 className="panel-title">Razorpay webhooks (latest 50)</h3>
+        <ErrorBanner error={hooks.error} onRetry={hooks.reload} />
+        {hooks.data.length === 0 && <p className="muted">No webhook events received yet.</p>}
+        {hooks.data.map((h) => (
+          <div key={h.id} className="list-row">
+            <span style={{ flex: 1 }}>
+              <strong>{h.event}</strong> <small className="muted">{h.eventId}</small>
+            </span>
+            <small>{h.result || 'processed'}</small>
+            <small className="muted">{new Date(h.createdAt).toLocaleString('en-IN')}</small>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 const VIEWS = {
   reports: Reports,
   vendors: Vendors,
@@ -1053,6 +1289,8 @@ const VIEWS = {
   disputes: Disputes,
   bookings: Bookings,
   payouts: Payouts,
+  payments: Payments,
+  categories: Categories,
   coupons: Coupons,
   users: UsersTab,
   settings: SettingsTab,

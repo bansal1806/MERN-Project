@@ -235,6 +235,26 @@ describe('cache, docs and maps', () => {
     expect((await api.get('/api/v1/categories')).headers['x-cache']).toBe('MISS');
   });
 
+  test('admins see inactive categories and can switch them back on', async () => {
+    const created = await api
+      .post('/api/v1/admin/categories')
+      .set('Cookie', m.admin)
+      .send({ name: 'Mehendi decor', slug: 'mehendi-decor', isActive: false })
+      .expect(201);
+    const publicList = await api.get('/api/v1/categories').expect(200);
+    expect(publicList.body.data.map((c) => c.slug)).not.toContain('mehendi-decor');
+    const adminList = await api.get('/api/v1/admin/categories').set('Cookie', m.admin).expect(200);
+    expect(adminList.body.data.map((c) => c.slug)).toContain('mehendi-decor');
+    await api.get('/api/v1/admin/categories').set('Cookie', m.vendor).expect(403);
+    await api
+      .patch(`/api/v1/admin/categories/${created.body.data.id}`)
+      .set('Cookie', m.admin)
+      .send({ isActive: true })
+      .expect(200);
+    const again = await api.get('/api/v1/categories').expect(200);
+    expect(again.body.data.map((c) => c.slug)).toContain('mehendi-decor');
+  });
+
   test('Swagger docs list the API', async () => {
     const res = await api.get('/api-docs.json').expect(200);
     expect(res.body.openapi).toBe('3.1.0');

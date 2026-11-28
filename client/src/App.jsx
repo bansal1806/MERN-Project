@@ -16,6 +16,7 @@ import AuthPage from './pages/AuthPage';
 import ListingDetailPage from './pages/ListingDetailPage';
 import BookingsPage from './pages/BookingsPage';
 import QuotesPage from './pages/QuotesPage';
+import VendorPublicPage from './pages/VendorPublicPage';
 
 function ProtectedRoute({ allowedRoles, children }) {
   const { user } = useAuth();
@@ -107,6 +108,7 @@ export default function App() {
           <Routes>
             <Route path="/" element={<HomePage />} />
             <Route path="/listings/:id" element={<ListingDetailPage />} />
+            <Route path="/vendors/:id" element={<VendorPublicPage />} />
             <Route path="/auth" element={<AuthPage />} />
             <Route
               path="/quotes"

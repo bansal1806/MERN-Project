@@ -96,9 +96,9 @@ export default function ListingDetailPage() {
             </h1>
             <p className="muted" style={{ marginTop: '0.2rem' }}>
               Vendor:{' '}
-              <strong>
+              <Link to={`/vendors/${vendor?.id || vendor?._id}`} className="strong">
                 {vendor?.businessName} {vendor?.ratingAvg ? `(${vendor.ratingAvg}★)` : ''}
-              </strong>
+              </Link>
               {isRental && ` • ${item.quantity} units in stock`}
             </p>
             <p

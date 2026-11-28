@@ -1500,3 +1500,32 @@ label {
     font-size: 1.5rem;
   }
 }
+
+.dispute-card {
+  max-width: 620px;
+  max-height: calc(100vh - 2rem);
+  overflow-y: auto;
+}
+
+.dispute-thread {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  background-color: #f8fafc;
+  border-radius: 0.6rem;
+  padding: 0.6rem;
+}
+
+.vendor-hero {
+  display: flex;
+  gap: 1.25rem;
+  align-items: flex-start;
+}
+
+.vendor-logo {
+  width: 96px;
+  height: 96px;
+  border-radius: 0.75rem;
+  object-fit: cover;
+  background-color: #e2e8f0;
+}

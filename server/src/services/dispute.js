@@ -86,6 +86,13 @@ export async function getDisputeFor(user, disputeId) {
   return { dispute, role };
 }
 
+export async function disputeForBooking(user, bookingId) {
+  const { role } = await loadBookingFor(user, bookingId);
+  const dispute = await Dispute.findOne({ bookingId }).populate('responses.by', 'name');
+  if (!dispute) throw new AppError(404, 'DISPUTE_NOT_FOUND', 'There is no dispute for this booking');
+  return { dispute, role };
+}
+
 export async function addResponse(user, disputeId, { message, files }) {
   const { dispute, role } = await getDisputeFor(user, disputeId);
   if (dispute.status !== 'open') throw new AppError(409, 'DISPUTE_CLOSED', 'This dispute is already resolved');

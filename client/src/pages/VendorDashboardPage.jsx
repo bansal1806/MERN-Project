@@ -15,6 +15,9 @@ import {
   RotateCcw,
   MessageCircle,
   IndianRupee,
+  Scale,
+  UserCog,
+  ExternalLink,
 } from 'lucide-react';
 import { api, apiList } from '../services/api';
 import { useResource } from '../hooks/useResource';
@@ -23,6 +26,8 @@ import { dateRange, daysFromToday, imageOf, itemsTitle, rupees, shortDate, toPai
 import { Empty, ErrorBanner, Loading, StatusPill, SuccessBanner } from '../components/Feedback';
 import PhotoUploader from '../components/PhotoUploader';
 import ChatPanel from '../components/ChatPanel';
+import DisputePanel from '../components/DisputePanel';
+import AddressSearch from '../components/AddressSearch';
 
 const TABS = [
   { id: 'overview', label: 'Earnings', icon: LayoutDashboard },
@@ -30,6 +35,7 @@ const TABS = [
   { id: 'listings', label: 'Listings', icon: Package },
   { id: 'calendar', label: 'Calendar', icon: CalendarDays },
   { id: 'quotes', label: 'Quote requests', icon: FileText },
+  { id: 'profile', label: 'Shop profile', icon: UserCog },
 ];
 const MIN_PHOTOS = 3;
 const NEW_LISTING = {
@@ -88,7 +94,7 @@ function Overview() {
   );
 }
 
-function OrderCard({ booking, onDone, setError, setMessage, onChat }) {
+function OrderCard({ booking, onDone, setError, setMessage, onChat, onDispute }) {
   const [photos, setPhotos] = useState([]);
   const [condition, setCondition] = useState('good');
   const [claim, setClaim] = useState('');
@@ -238,12 +244,17 @@ function OrderCard({ booking, onDone, setError, setMessage, onChat }) {
             <MessageCircle size={14} /> Chat
           </button>
         )}
+        {(st === 'disputed' || booking.damageClaim?.status === 'disputed') && (
+          <button type="button" className="btn-outline" onClick={() => onDispute(booking)}>
+            <Scale size={14} /> View dispute
+          </button>
+        )}
       </div>
     </div>
   );
 }
 
-function Orders({ onChat }) {
+function Orders({ onChat, onDispute }) {
   const [error, setError] = useState(null);
   const [message, setMessage] = useState('');
   const load = useCallback(() => apiList('/vendor/bookings', { query: { limit: 50 } }), []);
@@ -259,7 +270,15 @@ function Orders({ onChat }) {
       <ErrorBanner error={orders.error || error} onRetry={orders.error ? reload : undefined} />
       {orders.data.items.length === 0 && <Empty title="No orders yet">Bookings from customers appear here.</Empty>}
       {orders.data.items.map((b) => (
-        <OrderCard key={b.id} booking={b} onDone={reload} setError={setError} setMessage={setMessage} onChat={onChat} />
+        <OrderCard
+          key={b.id}
+          booking={b}
+          onDone={reload}
+          setError={setError}
+          setMessage={setMessage}
+          onChat={onChat}
+          onDispute={onDispute}
+        />
       ))}
     </div>
   );
@@ -402,7 +421,7 @@ function ListingForm({ categories, onCreated }) {
 
 function Listings({ categories }) {
   const [error, setError] = useState(null);
-  const load = useCallback(() => apiList('/vendor/listings', { query: { limit: 100 } }), []);
+  const load = useCallback(() => apiList('/vendor/listings', { query: { limit: 50 } }), []);
   const listings = useResource(load, { items: [], meta: {} });
 
   const setStatus = async (listing, status) => {
@@ -457,7 +476,7 @@ function Listings({ categories }) {
 }
 
 function Calendar() {
-  const loadListings = useCallback(() => apiList('/vendor/listings', { query: { limit: 100 } }), []);
+  const loadListings = useCallback(() => apiList('/vendor/listings', { query: { limit: 50 } }), []);
   const listings = useResource(loadListings, { items: [], meta: {} });
   const rentals = listings.data.items.filter((l) => l.type === 'rental');
   const [picked, setPicked] = useState('');
@@ -661,9 +680,104 @@ function Quotes({ onChat }) {
   );
 }
 
+function ShopProfile({ vendor, onSaved }) {
+  const [form, setForm] = useState({
+    description: vendor.description || '',
+    address: vendor.address || '',
+    location: null,
+    serviceRadiusKm: vendor.serviceRadiusKm || 15,
+    upiId: vendor.payout?.upiId || '',
+    bankLast4: vendor.payout?.bankLast4 || '',
+  });
+  const [logo, setLogo] = useState(vendor.logoUrl ? [{ url: vendor.logoUrl }] : []);
+  const [error, setError] = useState(null);
+  const [done, setDone] = useState('');
+  const set = (key) => (e) => setForm({ ...form, [key]: e.target.value });
+
+  const save = async (e) => {
+    e.preventDefault();
+    setError(null);
+    setDone('');
+    const payout = {
+      ...(form.upiId ? { upiId: form.upiId } : {}),
+      ...(form.bankLast4 ? { bankLast4: form.bankLast4 } : {}),
+    };
+    try {
+      await api.patch('/vendors/me', {
+        description: form.description,
+        address: form.address,
+        serviceRadiusKm: Number(form.serviceRadiusKm),
+        ...(form.location ? { location: form.location } : {}),
+        ...(logo[0]?.url ? { logoUrl: logo[0].url } : {}),
+        ...(Object.keys(payout).length ? { payout } : {}),
+      });
+      setDone('Shop profile saved.');
+      onSaved();
+    } catch (err) {
+      setError(err);
+    }
+  };
+
+  return (
+    <form onSubmit={save} className="panel-box stack" style={{ marginBottom: 0 }}>
+      <div className="booking-head">
+        <h2 className="panel-title" style={{ marginBottom: 0 }}>
+          <UserCog size={17} color="#d97706" /> Shop profile
+        </h2>
+        <Link to={`/vendors/${vendor.id}`} className="btn-outline small">
+          <ExternalLink size={12} /> Public page
+        </Link>
+      </div>
+      <ErrorBanner error={error} />
+      <SuccessBanner message={done} />
+      <div>
+        <p className="small strong">Logo</p>
+        <PhotoUploader
+          purpose="avatar"
+          value={logo}
+          onChange={(files) => setLogo(files.slice(-1))}
+          max={1}
+          label="Logo"
+        />
+      </div>
+      <label>
+        About your business
+        <textarea rows={3} value={form.description} onChange={set('description')} />
+      </label>
+      <AddressSearch
+        onPick={(r) =>
+          setForm({ ...form, location: { lat: r.lat, lng: r.lng }, address: r.label.split(',').slice(0, 3).join(',') })
+        }
+      />
+      <div className="form-grid">
+        <label>
+          Shop address {form.location && <span className="good">(new location set)</span>}
+          <input required minLength={5} value={form.address} onChange={set('address')} />
+        </label>
+        <label>
+          Service radius (km)
+          <input type="number" min={1} max={100} value={form.serviceRadiusKm} onChange={set('serviceRadiusKm')} />
+        </label>
+        <label>
+          UPI id for payouts
+          <input value={form.upiId} onChange={set('upiId')} placeholder="shopname@okhdfc" />
+        </label>
+        <label>
+          Bank account (last 4 digits)
+          <input pattern="\d{4}" maxLength={4} value={form.bankLast4} onChange={set('bankLast4')} />
+        </label>
+      </div>
+      <button type="submit" className="btn-primary">
+        Save shop profile
+      </button>
+    </form>
+  );
+}
+
 export default function VendorDashboardPage() {
   const [tab, setTab] = useState('overview');
   const [chat, setChat] = useState(null);
+  const [disputeOf, setDisputeOf] = useState(null);
   const loadVendor = useCallback(() => api.get('/vendors/me'), []);
   const vendor = useResource(loadVendor);
   const loadCategories = useCallback(() => api.get('/categories'), []);
@@ -720,11 +834,17 @@ export default function VendorDashboardPage() {
       </div>
 
       {tab === 'overview' && <Overview />}
-      {tab === 'orders' && <Orders onChat={openChat} />}
+      {tab === 'orders' && (
+        <Orders onChat={openChat} onDispute={(b) => setDisputeOf({ id: b.id, title: `Dispute for ${b.bookingNo}` })} />
+      )}
       {tab === 'listings' && <Listings categories={categories.data} />}
       {tab === 'calendar' && <Calendar />}
       {tab === 'quotes' && <Quotes onChat={openChat} />}
+      {tab === 'profile' && <ShopProfile key={v.updatedAt} vendor={v} onSaved={vendor.reload} />}
 
+      {disputeOf && (
+        <DisputePanel bookingId={disputeOf.id} title={disputeOf.title} onClose={() => setDisputeOf(null)} />
+      )}
       {chat && <ChatPanel threadId={chat.id} title={chat.title} onClose={() => setChat(null)} />}
     </div>
   );
