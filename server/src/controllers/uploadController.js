@@ -1,4 +1,4 @@
-import { Vendor } from '../models/index.js';
+import { Vendor, kycProblems } from '../models/index.js';
 import { AppError } from '../utils/AppError.js';
 import { ok } from '../utils/respond.js';
 import { PURPOSES } from '../middlewares/upload.js';
@@ -34,13 +34,20 @@ export function serveLocal(req, res) {
 }
 
 export async function vendorKyc(req, res) {
-  const vendor = await Vendor.findById(req.params.id).select('businessName kycDocs');
+  const vendor = await Vendor.findById(req.params.id);
   if (!vendor) throw new AppError(404, 'VENDOR_NOT_FOUND', 'Vendor not found');
   const baseUrl = baseUrlOf(req);
   ok(res, {
     vendorId: vendor.id,
     businessName: vendor.businessName,
     expiresInSeconds: 300,
-    docs: vendor.kycDocs.map((d) => ({ kind: d.kind, verified: d.verified, url: signedUrlFor(d.fileKey, baseUrl) })),
+    docs: vendor.kycDocs.map((d) => ({
+      kind: d.kind,
+      verified: d.verified,
+      verifiedAt: d.verifiedAt,
+      note: d.note,
+      url: signedUrlFor(d.fileKey, baseUrl),
+    })),
+    missingForApproval: kycProblems(vendor),
   });
 }

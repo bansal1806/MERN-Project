@@ -11,6 +11,7 @@ import routes, { health } from './routes/index.js';
 import authRoutes from './routes/authRoutes.js';
 import { webhookHandler } from './routes/paymentRoutes.js';
 import { apiLimiter } from './middlewares/rateLimit.js';
+import { originGuard } from './middlewares/originGuard.js';
 import { notFound, errorHandler } from './middlewares/errorHandler.js';
 import { buildOpenApi } from './docs/openapi.js';
 import { startNotifications } from './services/notify.js';
@@ -28,6 +29,7 @@ app.use('/api-docs', helmet({ contentSecurityPolicy: false }), swaggerUi.serve, 
 
 app.use(helmet({ crossOriginResourcePolicy: { policy: 'cross-origin' } }));
 app.use(cors({ origin: clientOrigins, credentials: true }));
+app.use(originGuard);
 app.post('/api/v1/payments/webhook', express.raw({ type: '*/*', limit: '1mb' }), webhookHandler);
 app.use(express.json({ limit: '1mb' }));
 app.use(cookieParser());

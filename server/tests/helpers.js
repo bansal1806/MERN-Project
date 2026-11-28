@@ -52,7 +52,7 @@ export async function register(api, body) {
   const res = await api
     .post('/api/v1/auth/register')
     .set('X-Forwarded-For', nextIp())
-    .send({ password: 'secret123', role: 'customer', ...body });
+    .send({ password: 'secret123', role: 'customer', consent: true, ...body });
   return { res, cookies: cookiesFrom(res), user: res.body.data?.user };
 }
 

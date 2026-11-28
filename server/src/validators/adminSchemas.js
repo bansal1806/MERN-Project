@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { BOOKING_STATUSES, LISTING_STATUSES, VENDOR_STATUSES } from '../models/index.js';
+import { BOOKING_STATUSES, KYC_KINDS, LISTING_STATUSES, VENDOR_STATUSES } from '../models/index.js';
 import { day, objectId, pagination } from '../utils/validators.js';
 
 export const vendorListQuery = pagination.extend({ status: z.enum(VENDOR_STATUSES).optional() });
@@ -127,3 +127,6 @@ export const auditQuery = pagination.extend({
   action: z.string().max(60).optional(),
   targetType: z.string().max(40).optional(),
 });
+
+export const kycParams = z.object({ id: objectId, kind: z.enum(KYC_KINDS) });
+export const kycVerifySchema = z.object({ verified: z.boolean(), note: z.string().trim().max(300).optional() });

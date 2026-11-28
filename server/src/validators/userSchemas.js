@@ -18,3 +18,13 @@ export const updateMeSchema = z.object({
   avatarUrl: z.url().optional(),
   addresses: z.array(addressInput).max(10).optional(),
 });
+
+export const changePasswordSchema = z
+  .object({
+    currentPassword: z.string().min(1, 'Enter your current password'),
+    newPassword: z.string().min(8, 'Password must be at least 8 characters').max(100),
+  })
+  .refine((v) => v.newPassword !== v.currentPassword, {
+    message: 'Choose a password different from the current one',
+    path: ['newPassword'],
+  });

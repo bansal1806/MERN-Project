@@ -5,6 +5,22 @@ let api;
 const s = {};
 
 const photos = ['https://example.com/1.jpg', 'https://example.com/2.jpg', 'https://example.com/3.jpg'];
+const KYC = [
+  { kind: 'aadhaar', fileKey: 'kyc/aadhaar.pdf' },
+  { kind: 'pan', fileKey: 'kyc/pan.pdf' },
+  { kind: 'shop_photo', fileKey: 'kyc/shop.jpg' },
+];
+
+async function verifyAll(vendorId) {
+  for (const { kind } of KYC) {
+    await api
+      .patch(`/api/v1/admin/vendors/${vendorId}/kyc/${kind}`)
+      .set('Cookie', s.admin)
+      .send({ verified: true })
+      .expect(200);
+  }
+}
+
 const address = {
   label: 'Home',
   line1: '12 Malviya Nagar',
@@ -52,11 +68,26 @@ describe('vendor onboarding', () => {
         address: 'Raja Park, Jaipur',
         location: { lng: 75.827, lat: 26.896 },
         pan: 'ABCDE1234F',
-        kycDocs: [{ kind: 'pan', fileKey: 'kyc/pan.pdf' }],
+        kycDocs: KYC,
         payout: { upiId: 'test@upi' },
       })
       .expect(200);
     expect(applied.body.data.panMasked).toBe('XXXXXX234F');
+
+    const unverified = await api
+      .patch(`/api/v1/admin/vendors/${s.vendorId}/status`)
+      .set('Cookie', s.admin)
+      .send({ status: 'approved' })
+      .expect(409);
+    expect(unverified.body.error.message).toMatch(/aadhaar verification/);
+    await api
+      .patch(`/api/v1/admin/vendors/${s.vendorId}/kyc/gst`)
+      .set('Cookie', s.admin)
+      .send({ verified: true })
+      .expect(404);
+    await verifyAll(s.vendorId);
+    const kyc = await api.get(`/api/v1/admin/vendors/${s.vendorId}/kyc`).set('Cookie', s.admin).expect(200);
+    expect(kyc.body.data.missingForApproval).toEqual([]);
 
     await api
       .patch(`/api/v1/admin/vendors/${s.vendorId}/status`)
@@ -76,8 +107,11 @@ describe('vendor onboarding', () => {
         vendorType: ['tent'],
         address: 'Sodala, Jaipur',
         location: { lng: 75.77, lat: 26.9 },
+        kycDocs: KYC,
+        payout: { bankLast4: '1234' },
       })
       .expect(201);
+    await verifyAll(applied.body.data.id);
     await api
       .patch(`/api/v1/admin/vendors/${applied.body.data.id}/status`)
       .set('Cookie', s.admin)

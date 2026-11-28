@@ -1,4 +1,4 @@
-import { AuditLog, Booking, Coupon, Dispute, Listing, User, Vendor } from '../models/index.js';
+import { AuditLog, Booking, Coupon, Dispute, Listing, User, Vendor, kycProblems } from '../models/index.js';
 import { AppError } from '../utils/AppError.js';
 import { ok } from '../utils/respond.js';
 import { escapeRegex } from '../utils/validators.js';
@@ -34,12 +34,11 @@ export async function setVendorStatus(req, res) {
   const { status, reason } = req.body;
   const vendor = await Vendor.findById(req.params.id);
   if (!vendor) throw new AppError(404, 'VENDOR_NOT_FOUND', 'Vendor not found');
-  if (status === 'approved' && (!vendor.address || !vendor.location || !vendor.vendorType?.length)) {
-    throw new AppError(
-      409,
-      'VENDOR_INCOMPLETE',
-      'Vendor must add address, map location and vendor type before approval',
-    );
+  if (status === 'approved') {
+    const problems = kycProblems(vendor);
+    if (problems.length) {
+      throw new AppError(409, 'VENDOR_INCOMPLETE', `Before approval the vendor needs: ${problems.join(', ')}`);
+    }
   }
 
   vendor.status = status;
@@ -270,4 +269,21 @@ export async function listAuditLogs(req, res) {
   if (req.query.targetType) filter.targetType = req.query.targetType;
   const { rows, meta } = await paged(AuditLog, filter, req.query, (q) => q.populate('actorId', 'name email'));
   ok(res, rows, { meta });
+}
+
+export async function verifyKycDoc(req, res) {
+  const vendor = await Vendor.findById(req.params.id);
+  if (!vendor) throw new AppError(404, 'VENDOR_NOT_FOUND', 'Vendor not found');
+  const doc = vendor.kycDocs.find((d) => d.kind === req.params.kind);
+  if (!doc) throw new AppError(404, 'KYC_NOT_FOUND', `The vendor has not uploaded a ${req.params.kind} document`);
+  doc.verified = req.body.verified;
+  doc.verifiedAt = req.body.verified ? new Date() : undefined;
+  doc.verifiedBy = req.body.verified ? req.user._id : undefined;
+  doc.note = req.body.note;
+  await vendor.save();
+  await audit(req.user, req.body.verified ? 'kyc.verify' : 'kyc.reject', 'vendor', vendor.id, {
+    kind: doc.kind,
+    note: req.body.note,
+  });
+  ok(res, { vendorId: vendor.id, kycDocs: vendor.kycDocs, missingForApproval: kycProblems(vendor) });
 }

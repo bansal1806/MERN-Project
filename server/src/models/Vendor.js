@@ -5,9 +5,29 @@ export const VENDOR_TYPES = ['decor', 'tent', 'catering', 'accommodation', 'deco
 export const VENDOR_STATUSES = ['pending', 'approved', 'rejected', 'suspended'];
 export const KYC_KINDS = ['aadhaar', 'pan', 'gst', 'shop_license', 'shop_photo'];
 
+export function requiredKycKinds(vendor) {
+  return ['aadhaar', 'pan', 'shop_photo', ...(vendor.gstin ? ['gst'] : [])];
+}
+
+export function kycProblems(vendor) {
+  const problems = [];
+  if (!vendor.address || !vendor.location || !vendor.vendorType?.length)
+    problems.push('address, map location and vendor type');
+  for (const kind of requiredKycKinds(vendor)) {
+    const doc = vendor.kycDocs.find((d) => d.kind === kind);
+    if (!doc) problems.push(`${kind} document`);
+    else if (!doc.verified) problems.push(`${kind} verification`);
+  }
+  if (!vendor.payout?.upiId && !vendor.payout?.bankLast4) problems.push('UPI ID or bank account');
+  return problems;
+}
+
 const kycDocSchema = new mongoose.Schema(
   {
     kind: { type: String, enum: KYC_KINDS, required: true },
+    verifiedAt: Date,
+    verifiedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
+    note: String,
     fileKey: { type: String, required: true },
     verified: { type: Boolean, default: false },
   },

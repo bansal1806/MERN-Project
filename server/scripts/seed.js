@@ -333,6 +333,7 @@ async function seed() {
   ]);
 
   const kyc = (verified) => [
+    { kind: 'aadhaar', fileKey: 'kyc/demo-aadhaar.pdf', verified },
     { kind: 'pan', fileKey: 'kyc/demo-pan.pdf', verified },
     { kind: 'shop_photo', fileKey: 'kyc/demo-shop.jpg', verified },
   ];
