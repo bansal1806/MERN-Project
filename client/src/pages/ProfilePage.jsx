@@ -1,215 +1,356 @@
-import React, { useState, useEffect } from 'react';
+import { useCallback, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { User, MapPin, Building2, Trash2, Plus, CheckCircle } from 'lucide-react';
-import { useAuth } from '../context/AuthContext';
-import { apiFetch } from '../services/api';
+import { User, MapPin, Building2, Trash2, Plus, KeyRound, Wallet } from 'lucide-react';
+import { useAuth } from '../hooks/useAuth';
+import { useResource } from '../hooks/useResource';
+import { api } from '../services/api';
+import { rupees } from '../utils/format';
+import { ErrorBanner, Loading, SuccessBanner } from '../components/Feedback';
+import AddressSearch from '../components/AddressSearch';
 
-export default function ProfilePage() {
-  const { user, saveSession, logout } = useAuth();
-  const navigate = useNavigate();
+const ORG_TYPES = ['college', 'society', 'company', 'planner'];
 
-  const [profile, setProfile] = useState({
-    name: user?.name || '',
-    phone: user?.phone || '+91 98290 12345',
-    orgName: user?.orgName || '',
-    gstin: user?.gstin || '',
+function ProfileForm({ me, onSaved }) {
+  const [form, setForm] = useState({
+    name: me.name || '',
+    phone: me.phone || '',
   });
-  const [addresses, setAddresses] = useState([
-    { id: 'addr_1', label: 'Home / Lawn', line1: 'B-42, Vaishali Nagar, Jaipur 302021' },
-  ]);
-  const [newAddress, setNewAddress] = useState({ label: 'Venue', line1: '' });
-  const [savedBanner, setSavedBanner] = useState(false);
+  const [error, setError] = useState(null);
+  const [done, setDone] = useState('');
 
-  useEffect(() => {
-    const loadProfile = async () => {
-      try {
-        const data = await apiFetch('/users/profile');
-        const u = data.user || data;
-        setProfile({
-          name: u.name || user?.name || '',
-          phone: u.phone || '+91 98290 12345',
-          orgName: u.orgName || '',
-          gstin: u.gstin || '',
-        });
-        if (Array.isArray(u.addresses) && u.addresses.length > 0) {
-          setAddresses(u.addresses.map((a) => ({ ...a, id: a._id || a.id })));
-        }
-      } catch {
-        // Keep current session values
-      }
-    };
-
-    loadProfile();
-  }, [user]);
-
-  const handleSaveProfile = async (e) => {
+  const save = async (e) => {
     e.preventDefault();
+    setError(null);
     try {
-      const data = await apiFetch('/users/profile', {
-        method: 'PATCH',
-        body: JSON.stringify(profile),
+      await api.patch('/users/me', {
+        name: form.name,
+        ...(form.phone ? { phone: form.phone } : {}),
       });
-      if (data.user) saveSession(data.user);
-    } catch {
-      saveSession({ ...user, name: profile.name, orgName: profile.orgName, gstin: profile.gstin });
+      setDone('Profile updated');
+      onSaved();
+    } catch (err) {
+      setError(err);
     }
-    setSavedBanner(true);
-    setTimeout(() => setSavedBanner(false), 2200);
-  };
-
-  const handleAddAddress = async (e) => {
-    e.preventDefault();
-    if (!newAddress.line1.trim()) return;
-    let id = `addr_${Date.now()}`;
-    try {
-      const data = await apiFetch('/users/addresses', {
-        method: 'POST',
-        body: JSON.stringify(newAddress),
-      });
-      id = data.address?._id || id;
-    } catch {
-      // Fallback
-    }
-    setAddresses([...addresses, { id, ...newAddress }]);
-    setNewAddress({ label: 'Venue', line1: '' });
-  };
-
-  const handleDeleteAccount = async () => {
-    if (!window.confirm('Permanently delete your Utsav Rent account and personal data?')) return;
-    try {
-      await apiFetch('/users/me', { method: 'DELETE' });
-    } catch {
-      // Proceed to clear session
-    }
-    await logout();
-    navigate('/auth');
   };
 
   return (
-    <div style={{ maxWidth: '820px', margin: '0 auto', display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
-      <form onSubmit={handleSaveProfile} className="panel-box" style={{ marginBottom: 0 }}>
-        <h1 style={{ fontSize: '1.3rem', fontWeight: '800', display: 'flex', alignItems: 'center', gap: '0.45rem', marginBottom: '0.85rem' }}>
-          <User size={19} color="#d97706" /> Account & B2B Organiser GST Settings
-        </h1>
+    <form onSubmit={save} className="panel-box" style={{ marginBottom: 0 }}>
+      <h1 className="panel-title big">
+        <User size={19} color="#d97706" /> Account
+      </h1>
+      <ErrorBanner error={error} />
+      <SuccessBanner message={done} />
+      <div className="form-grid">
+        <label>
+          Full name
+          <input required value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
+        </label>
+        <label>
+          Email
+          <input value={me.email} disabled />
+        </label>
+        <label>
+          Mobile
+          <input
+            value={form.phone}
+            onChange={(e) => setForm({ ...form, phone: e.target.value })}
+            placeholder="98290 12345"
+          />
+        </label>
+        <label>
+          <span>
+            <Wallet size={13} /> Utsav credit
+          </span>
+          <input value={rupees(me.creditBalance)} disabled />
+        </label>
+      </div>
+      <button type="submit" className="btn-primary" style={{ marginTop: '1rem' }}>
+        Save profile
+      </button>
+    </form>
+  );
+}
 
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '0.85rem', fontSize: '0.82rem' }}>
-          <div>
-            <label style={labelStyle}>Full Name</label>
+function Addresses({ me, onSaved }) {
+  const [draft, setDraft] = useState({
+    label: 'Home',
+    line1: '',
+    pincode: '',
+    location: null,
+  });
+  const [error, setError] = useState(null);
+
+  const toInput = (a) => ({
+    label: a.label,
+    line1: a.line1,
+    city: a.city,
+    pincode: a.pincode || undefined,
+    location: a.location ? { lng: a.location.coordinates[0], lat: a.location.coordinates[1] } : undefined,
+  });
+
+  const saveList = async (list) => {
+    setError(null);
+    try {
+      await api.patch('/users/me', { addresses: list });
+      onSaved();
+      return true;
+    } catch (err) {
+      setError(err);
+      return false;
+    }
+  };
+
+  const add = async (e) => {
+    e.preventDefault();
+    if (!draft.location) {
+      setError('Search and pick the area on the map so delivery and distance work.');
+      return;
+    }
+    const ok = await saveList([...me.addresses.map(toInput), { ...draft, pincode: draft.pincode || undefined }]);
+    if (ok) setDraft({ label: 'Venue', line1: '', pincode: '', location: null });
+  };
+
+  return (
+    <div className="panel-box" style={{ marginBottom: 0 }}>
+      <h2 className="panel-title">
+        <MapPin size={17} color="#d97706" /> Event venues and addresses
+      </h2>
+      <ErrorBanner error={error} />
+      <form onSubmit={add} className="address-form">
+        <AddressSearch
+          onPick={(r) =>
+            setDraft({
+              ...draft,
+              location: { lat: r.lat, lng: r.lng },
+              line1: draft.line1 || r.label.split(',').slice(0, 2).join(','),
+            })
+          }
+        />
+        <div className="form-grid">
+          <label>
+            Label
+            <input value={draft.label} onChange={(e) => setDraft({ ...draft, label: e.target.value })} />
+          </label>
+          <label>
+            Street address
             <input
               required
-              value={profile.name}
-              onChange={(e) => setProfile({ ...profile, name: e.target.value })}
-              style={inputStyle}
+              minLength={3}
+              value={draft.line1}
+              onChange={(e) => setDraft({ ...draft, line1: e.target.value })}
             />
-          </div>
-          <div>
-            <label style={labelStyle}>Phone Number</label>
+          </label>
+          <label>
+            PIN code
             <input
-              value={profile.phone}
-              onChange={(e) => setProfile({ ...profile, phone: e.target.value })}
-              style={inputStyle}
+              pattern="\d{6}"
+              value={draft.pincode}
+              onChange={(e) => setDraft({ ...draft, pincode: e.target.value })}
+              placeholder="302017"
             />
-          </div>
-          <div>
-            <label style={labelStyle}>
-              <Building2 size={13} style={{ display: 'inline', marginRight: '4px' }} />
-              Organiser / Company Name (Optional)
-            </label>
-            <input
-              placeholder="e.g. MNIT Cultural Fest / Apex Events"
-              value={profile.orgName}
-              onChange={(e) => setProfile({ ...profile, orgName: e.target.value })}
-              style={inputStyle}
-            />
-          </div>
-          <div>
-            <label style={labelStyle}>GSTIN for Tax Invoices (Optional)</label>
-            <input
-              placeholder="08AAAAA0000A1Z5"
-              value={profile.gstin}
-              onChange={(e) => setProfile({ ...profile, gstin: e.target.value.toUpperCase() })}
-              style={inputStyle}
-            />
-          </div>
+          </label>
         </div>
-
-        <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', marginTop: '1rem' }}>
-          <button type="submit" className="btn-primary">Save Profile</button>
-          {savedBanner && (
-            <span style={{ color: '#16a34a', fontWeight: '700', fontSize: '0.8rem', display: 'flex', alignItems: 'center', gap: '0.3rem' }}>
-              <CheckCircle size={15} /> Profile & GST updated
-            </span>
-          )}
-        </div>
+        <button type="submit" className="btn-dark">
+          <Plus size={14} /> Add address {draft.location ? '(location set)' : ''}
+        </button>
       </form>
 
-      <div className="panel-box" style={{ marginBottom: 0 }}>
-        <h2 style={{ fontSize: '1.05rem', fontWeight: '800', display: 'flex', alignItems: 'center', gap: '0.4rem', marginBottom: '0.75rem' }}>
-          <MapPin size={17} color="#d97706" /> Saved Jaipur Event Venues & Addresses
-        </h2>
-
-        <form onSubmit={handleAddAddress} style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap', marginBottom: '0.85rem' }}>
-          <input
-            placeholder="Label (Home / Lawn / Hall)"
-            value={newAddress.label}
-            onChange={(e) => setNewAddress({ ...newAddress, label: e.target.value })}
-            style={{ width: '150px', ...inputStyle }}
-          />
-          <input
-            required
-            placeholder="Full street address & Jaipur PIN code"
-            value={newAddress.line1}
-            onChange={(e) => setNewAddress({ ...newAddress, line1: e.target.value })}
-            style={{ flex: 1, minWidth: '220px', ...inputStyle }}
-          />
-          <button type="submit" className="btn-dark" style={{ padding: '0.5rem 0.85rem', fontSize: '0.8rem' }}>
-            <Plus size={14} /> Add Address
+      {me.addresses.map((addr) => (
+        <div key={addr.id} className="list-row">
+          <span>
+            <strong>{addr.label}:</strong> {addr.line1}
+            {addr.pincode ? `, ${addr.pincode}` : ''} {addr.location ? '📍' : ''}
+          </span>
+          <button
+            type="button"
+            className="danger-icon"
+            aria-label="Delete address"
+            onClick={() => saveList(me.addresses.filter((a) => a.id !== addr.id).map(toInput))}
+          >
+            <Trash2 size={15} />
           </button>
-        </form>
-
-        {addresses.map((addr) => (
-          <div key={addr.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '0.6rem 0', borderBottom: '1px solid #f1f5f9', fontSize: '0.82rem' }}>
-            <span><strong>{addr.label}:</strong> {addr.line1}</span>
-            <button
-              type="button"
-              onClick={() => setAddresses(addresses.filter((a) => a.id !== addr.id))}
-              style={{ background: 'none', border: 'none', color: '#ef4444', cursor: 'pointer' }}
-            >
-              <Trash2 size={15} />
-            </button>
-          </div>
-        ))}
-      </div>
-
-      <div className="panel-box" style={{ marginBottom: 0, borderColor: '#fecaca', background: '#fef2f2', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.75rem' }}>
-        <div>
-          <h3 style={{ fontSize: '0.95rem', fontWeight: '800', color: '#991b1b' }}>Delete Account (DPDP Privacy Compliance)</h3>
-          <p style={{ fontSize: '0.78rem', color: '#7f1d1d' }}>Permanently erase your profile, saved addresses, and session cookies.</p>
         </div>
-        <button
-          type="button"
-          onClick={handleDeleteAccount}
-          style={{ background: '#dc2626', color: '#fff', border: 'none', padding: '0.5rem 0.9rem', borderRadius: '0.45rem', fontSize: '0.78rem', fontWeight: '700', cursor: 'pointer' }}
-        >
-          Delete My Account
+      ))}
+    </div>
+  );
+}
+
+function OrganisationForm() {
+  const load = useCallback(
+    () => api.get('/organisations/me').catch((err) => (err.status === 404 ? null : Promise.reject(err))),
+    [],
+  );
+  const org = useResource(load);
+  const [form, setForm] = useState(null);
+  const [error, setError] = useState(null);
+  const [done, setDone] = useState('');
+
+  if (org.loading) return null;
+  const current = form ?? {
+    name: org.data?.name || '',
+    type: org.data?.type || 'college',
+    gstin: org.data?.gstin || '',
+    billingAddress: org.data?.billingAddress || '',
+    billingEmail: org.data?.billingEmail || '',
+  };
+
+  const save = async (e) => {
+    e.preventDefault();
+    setError(null);
+    const body = Object.fromEntries(Object.entries(current).filter(([, v]) => v !== ''));
+    try {
+      if (org.data) await api.patch('/organisations/me', body);
+      else await api.post('/organisations', body);
+      setDone('Organisation saved. GST invoices will use these details.');
+      org.reload();
+    } catch (err) {
+      setError(err);
+    }
+  };
+
+  return (
+    <form onSubmit={save} className="panel-box" style={{ marginBottom: 0 }}>
+      <h2 className="panel-title">
+        <Building2 size={17} color="#d97706" /> Organiser profile (college, society, company)
+      </h2>
+      <ErrorBanner error={error || org.error} />
+      <SuccessBanner message={done} />
+      <div className="form-grid">
+        <label>
+          Organisation name
+          <input required value={current.name} onChange={(e) => setForm({ ...current, name: e.target.value })} />
+        </label>
+        <label>
+          Type
+          <select value={current.type} onChange={(e) => setForm({ ...current, type: e.target.value })}>
+            {ORG_TYPES.map((t) => (
+              <option key={t} value={t}>
+                {t}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label>
+          GSTIN
+          <input
+            value={current.gstin}
+            onChange={(e) => setForm({ ...current, gstin: e.target.value.toUpperCase() })}
+            placeholder="08ABCDE1234F1Z5"
+          />
+        </label>
+        <label>
+          Billing email
+          <input
+            type="email"
+            value={current.billingEmail}
+            onChange={(e) => setForm({ ...current, billingEmail: e.target.value })}
+          />
+        </label>
+        <label className="span-2">
+          Billing address
+          <input
+            value={current.billingAddress}
+            onChange={(e) => setForm({ ...current, billingAddress: e.target.value })}
+          />
+        </label>
+      </div>
+      <button type="submit" className="btn-primary" style={{ marginTop: '1rem' }}>
+        {org.data ? 'Update organisation' : 'Create organisation'}
+      </button>
+    </form>
+  );
+}
+
+function PasswordForm() {
+  const [form, setForm] = useState({ currentPassword: '', newPassword: '' });
+  const [error, setError] = useState(null);
+  const [done, setDone] = useState('');
+
+  const save = async (e) => {
+    e.preventDefault();
+    setError(null);
+    try {
+      const data = await api.patch('/users/me/password', form);
+      setDone(data.message);
+      setForm({ currentPassword: '', newPassword: '' });
+    } catch (err) {
+      setError(err);
+    }
+  };
+
+  return (
+    <form onSubmit={save} className="panel-box" style={{ marginBottom: 0 }}>
+      <h2 className="panel-title">
+        <KeyRound size={17} color="#d97706" /> Change password
+      </h2>
+      <ErrorBanner error={error} />
+      <SuccessBanner message={done} />
+      <div className="form-grid">
+        <label>
+          Current password
+          <input
+            type="password"
+            required
+            value={form.currentPassword}
+            onChange={(e) => setForm({ ...form, currentPassword: e.target.value })}
+          />
+        </label>
+        <label>
+          New password
+          <input
+            type="password"
+            required
+            minLength={8}
+            value={form.newPassword}
+            onChange={(e) => setForm({ ...form, newPassword: e.target.value })}
+          />
+        </label>
+      </div>
+      <button type="submit" className="btn-dark" style={{ marginTop: '1rem' }}>
+        Change password
+      </button>
+    </form>
+  );
+}
+
+export default function ProfilePage() {
+  const { user, logout } = useAuth();
+  const navigate = useNavigate();
+  const load = useCallback(() => api.get('/users/me'), []);
+  const me = useResource(load);
+  const [deleteError, setDeleteError] = useState(null);
+
+  const handleDelete = async () => {
+    if (!window.confirm('Delete your Utsav Rent account and personal data? This cannot be undone.')) return;
+    setDeleteError(null);
+    try {
+      await api.delete('/users/me');
+      await logout();
+      navigate('/auth');
+    } catch (err) {
+      setDeleteError(err);
+    }
+  };
+
+  if (me.loading) return <Loading label="Loading your profile..." />;
+  if (me.error) return <ErrorBanner error={me.error} onRetry={me.reload} />;
+
+  return (
+    <div className="stack" style={{ maxWidth: '820px', margin: '0 auto' }}>
+      <ProfileForm key={me.data.updatedAt} me={me.data} onSaved={me.reload} />
+      <Addresses me={me.data} onSaved={me.reload} />
+      {user.role === 'customer' && <OrganisationForm />}
+      <PasswordForm />
+      <div className="panel-box danger-zone" style={{ marginBottom: 0 }}>
+        <div>
+          <h3>Delete account (DPDP Act)</h3>
+          <p>Removes your name, email, phone and addresses. Past bookings stay for the records the law requires.</p>
+          <ErrorBanner error={deleteError} />
+        </div>
+        <button type="button" onClick={handleDelete} className="btn-danger">
+          Delete my account
         </button>
       </div>
     </div>
   );
 }
-
-const labelStyle = {
-  display: 'block',
-  fontSize: '0.76rem',
-  fontWeight: '700',
-  color: '#334155',
-  marginBottom: '0.25rem',
-};
-
-const inputStyle = {
-  width: '100%',
-  padding: '0.5rem 0.65rem',
-  borderRadius: '0.4rem',
-  border: '1px solid #cbd5e1',
-  fontSize: '0.8rem',
-};

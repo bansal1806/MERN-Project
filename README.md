@@ -190,6 +190,15 @@ The API runs on `http://localhost:5000`, the app on `http://localhost:5173`, and
 | `npm run coverage` | Tests plus coverage report (fails under 60%) |
 | `npm run lint` / `npm run format` | ESLint / Prettier |
 
+### Client scripts
+
+| Command | What it does |
+|---|---|
+| `npm run dev` | Start Vite on http://localhost:5173 |
+| `npm run build` | Production build into `dist/` |
+| `npm test` | Run the Vitest and Testing Library tests |
+| `npm run lint` / `npm run format` | ESLint / Prettier |
+
 ## Contributing
 
 Work happens on feature branches and is merged into `main` through reviewed pull requests with green CI. See [CONTRIBUTING.md](CONTRIBUTING.md).
@@ -198,7 +207,7 @@ Work happens on feature branches and is merged into `main` through reviewed pull
 
 1. **Atlas:** create an M0 cluster in Mumbai, allow access from anywhere (`0.0.0.0/0`), and copy the connection string.
 2. **Render:** create a Blueprint from `render.yaml`, then fill in the env values it asks for. Set `CLIENT_URL` to the Vercel URL (`https://mern-project-vert-eta.vercel.app`). To also allow Vercel preview deployments, list several origins separated by commas, for example `https://utsav-rent.vercel.app,https://utsav-rent-git-main-<team>.vercel.app`.
-3. **Vercel:** import the repo, set **Root Directory** to `client` (framework: Vite), and set `VITE_API_URL` to `https://mern-project-1-yc1x.onrender.com/api/v1` and `VITE_RAZORPAY_KEY_ID` to the test key ID. `client/vercel.json` sends every page route to `index.html`. There is no root `vercel.json`, because the API runs on Render, where Socket.IO and the cron jobs can stay running.
+3. **Vercel:** import the repo, set **Root Directory** to `client` (framework: Vite), and set `VITE_API_URL` to `/api/v1`, `VITE_SOCKET_URL` to `https://mern-project-1-yc1x.onrender.com` and `VITE_RAZORPAY_KEY_ID` to the test key ID. `client/vercel.json` forwards `/api/*` to the Render API, so the login cookies belong to the Vercel domain and also work in Safari and in browsers that block third-party cookies. Every other route goes to `index.html`. Socket.IO connects straight to Render and signs in with a short-lived ticket from `GET /auth/socket-ticket`. There is no root `vercel.json`, because the API runs on Render, where Socket.IO and the cron jobs can stay running.
 4. **Razorpay:** in Test Mode, add a webhook to `https://mern-project-1-yc1x.onrender.com/api/v1/payments/webhook` for `payment.captured`, `payment.failed` and `refund.processed`, and put its secret in `RAZORPAY_WEBHOOK_SECRET`.
 5. Run the seed once against the production database, then open `/health` five minutes before the demo, because the free Render tier sleeps.
 

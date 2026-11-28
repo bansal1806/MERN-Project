@@ -1,46 +1,45 @@
-import React, { createContext, useContext, useState, useEffect } from 'react';
-import { apiFetch } from '../services/api';
-
-const AuthContext = createContext(null);
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { api } from '../services/api';
+import { disconnectSocket } from '../services/socket';
+import { AuthContext } from './contexts';
 
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    const restoreSession = async () => {
-      try {
-        const data = await apiFetch('/auth/me');
-        setUser(data.user || data);
-      } catch {
-        setUser(null);
-      } finally {
-        setLoading(false);
-      }
+    let active = true;
+    api
+      .get('/auth/me')
+      .then((data) => active && setUser(data.user))
+      .catch(() => active && setUser(null))
+      .finally(() => active && setLoading(false));
+    return () => {
+      active = false;
     };
-
-    restoreSession();
   }, []);
 
-  const saveSession = (userData) => {
-    setUser(userData);
-  };
+  const saveSession = useCallback((nextUser) => setUser(nextUser), []);
 
-  const logout = async () => {
+  const refreshUser = useCallback(async () => {
+    const data = await api.get('/auth/me');
+    setUser(data.user);
+    return data.user;
+  }, []);
+
+  const logout = useCallback(async () => {
     try {
-      await apiFetch('/auth/logout', { method: 'POST' });
-    } catch (err) {
-      console.error('Logout request failed:', err);
+      await api.post('/auth/logout');
     } finally {
+      disconnectSocket();
       setUser(null);
     }
-  };
+  }, []);
 
-  return (
-    <AuthContext.Provider value={{ user, saveSession, logout, loading }}>
-      {!loading && children}
-    </AuthContext.Provider>
+  const value = useMemo(
+    () => ({ user, loading, saveSession, refreshUser, logout }),
+    [user, loading, saveSession, refreshUser, logout],
   );
-}
 
-export const useAuth = () => useContext(AuthContext);
+  return <AuthContext.Provider value={value}>{!loading && children}</AuthContext.Provider>;
+}

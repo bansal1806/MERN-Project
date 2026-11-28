@@ -1,268 +1,324 @@
-import React, { useState, useEffect } from 'react';
-import { FileText, Send, CheckCircle, RefreshCw } from 'lucide-react';
-import { apiFetch } from '../services/api';
+import { useCallback, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { FileText, Send, CheckCircle, RefreshCw, MessageCircle, XCircle } from 'lucide-react';
+import { api } from '../services/api';
+import { payOrder } from '../services/payments';
+import { useAuth } from '../hooks/useAuth';
+import { useResource } from '../hooks/useResource';
+import { useSocketEvent } from '../hooks/useSocketEvent';
+import { daysFromToday, rupees, shortDate, toPaise } from '../utils/format';
+import { Empty, ErrorBanner, Loading, StatusPill, SuccessBanner } from '../components/Feedback';
+import AddressSearch from '../components/AddressSearch';
+import ChatPanel from '../components/ChatPanel';
 
-export default function QuotesPage() {
-  const [requirements, setRequirements] = useState([
-    {
-      id: 'req_1',
-      eventType: 'Mehendi & Sangeet Lawn Setup',
-      date: '2026-12-27',
-      guests: 120,
-      area: 'Vaishali Nagar, Jaipur',
-      budget: 18000,
-      notes: 'Need floral stage backdrop, 100 banquet chairs with gold covers, and warm fairy lights.',
-      status: 'open',
-      bids: [
-        { id: 'bid_1', vendor: 'Royal Decorators Jaipur', amount: 16500, note: 'Includes delivery, setup & next-day pickup', round: 1, accepted: false },
-        { id: 'bid_2', vendor: 'Shree Ram Tent House', amount: 17200, note: 'Includes waterproof side curtains free', round: 1, accepted: false },
-      ],
-    },
-  ]);
+const MAX_COUNTERS = 3;
+const EMPTY = {
+  eventType: '',
+  eventDate: '',
+  guests: 80,
+  budgetMin: '',
+  budgetMax: '',
+  details: '',
+  address: '',
+  location: null,
+};
 
-  const [form, setForm] = useState({
-    eventType: '',
-    date: '2026-12-28',
-    guests: 80,
-    area: 'Malviya Nagar, Jaipur',
-    budget: '',
-    notes: '',
-  });
-  const [counterValues, setCounterValues] = useState({});
+function QuoteCard({ quote, requirement, onChanged, onChat, setError, setMessage }) {
+  const { user } = useAuth();
+  const navigate = useNavigate();
+  const [counter, setCounter] = useState('');
+  const [payment, setPayment] = useState('advance');
+  const last = quote.rounds[quote.rounds.length - 1];
+  const countersUsed = quote.rounds.length - 1;
+  const open = ['sent', 'countered'].includes(quote.status) && requirement.status === 'open';
+  const myTurn = open && last.by === 'vendor';
 
-  useEffect(() => {
-    const loadQuotes = async () => {
+  const act = async (fn, success) => {
+    setError(null);
+    try {
+      await fn();
+      setMessage(success);
+      onChanged();
+    } catch (err) {
+      setError(err);
+    }
+  };
+
+  const accept = () =>
+    act(async () => {
+      const { booking, razorpayOrder } = await api.post(`/quotes/${quote.id}/accept`, { payment });
       try {
-        const data = await apiFetch('/quotes');
-        const list = Array.isArray(data) ? data : data.quotes || [];
-        if (list.length > 0) {
-          setRequirements(list.map((q) => ({ ...q, id: q._id || q.id, bids: q.bids || [] })));
-        }
-      } catch {
-        // Keep initial example quote thread if none in DB yet
+        await payOrder(razorpayOrder, {
+          user,
+          description: `Utsav Rent ${booking.bookingNo}`,
+        });
+        navigate('/bookings', {
+          state: {
+            message: `Paid. ${booking.bookingNo} is confirmed with ${quote.vendorId.businessName}.`,
+          },
+        });
+      } catch (err) {
+        navigate('/bookings', {
+          state: {
+            message: `${err.message}. Finish paying for ${booking.bookingNo} from My Bookings.`,
+          },
+        });
       }
-    };
-
-    loadQuotes();
-  }, []);
-
-  const handleCreateRequirement = async (e) => {
-    e.preventDefault();
-    const payload = {
-      eventType: form.eventType,
-      date: form.date,
-      guests: Number(form.guests),
-      area: form.area,
-      budget: Number(form.budget),
-      notes: form.notes,
-    };
-
-    let createdId = `req_${Date.now()}`;
-    try {
-      const data = await apiFetch('/quotes', {
-        method: 'POST',
-        body: JSON.stringify(payload),
-      });
-      createdId = data.quote?._id || data._id || createdId;
-    } catch {
-      // Fallback
-    }
-
-    setRequirements([{ id: createdId, ...payload, status: 'open', bids: [] }, ...requirements]);
-    setForm({ eventType: '', date: '2026-12-28', guests: 80, area: 'Malviya Nagar, Jaipur', budget: '', notes: '' });
-  };
-
-  const handleCounterOffer = async (reqId, bidId) => {
-    const counterAmt = Number(counterValues[bidId]);
-    if (!counterAmt) return;
-
-    try {
-      await apiFetch(`/quotes/${reqId}/counter`, {
-        method: 'POST',
-        body: JSON.stringify({ bidId, amount: counterAmt }),
-      });
-    } catch {
-      // Fallback
-    }
-
-    setRequirements(
-      requirements.map((req) =>
-        req.id === reqId
-          ? {
-              ...req,
-              bids: req.bids.map((b) =>
-                b.id === bidId ? { ...b, amount: counterAmt, round: Math.min(3, (b.round || 1) + 1), note: `Counter-offered ₹${counterAmt}` } : b
-              ),
-            }
-          : req
-      )
-    );
-    setCounterValues({ ...counterValues, [bidId]: '' });
-  };
-
-  const handleAcceptBid = async (reqId, bidId) => {
-    try {
-      await apiFetch(`/quotes/${reqId}/accept`, {
-        method: 'POST',
-        body: JSON.stringify({ bidId }),
-      });
-    } catch {
-      // Fallback
-    }
-
-    setRequirements(
-      requirements.map((req) =>
-        req.id === reqId
-          ? {
-              ...req,
-              status: 'accepted',
-              bids: req.bids.map((b) => (b.id === bidId ? { ...b, accepted: true } : b)),
-            }
-          : req
-      )
-    );
-  };
+    }, 'Quote accepted.');
 
   return (
-    <div style={{ maxWidth: '960px', margin: '0 auto', display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
-      <div className="panel-box" style={{ marginBottom: 0 }}>
-        <h1 style={{ fontSize: '1.35rem', fontWeight: '800', display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
-          <FileText size={20} color="#d97706" /> Custom Event Quotes & Bulk Packages
-        </h1>
-        <p style={{ fontSize: '0.8rem', color: '#64748b', marginTop: '0.2rem' }}>
-          Post catering, tenting, or multi-item event requirements and negotiate quotes with verified Jaipur vendors (up to 3 rounds).
+    <div className="quote-card">
+      <div>
+        <p style={{ fontWeight: 700 }}>
+          {quote.vendorId?.businessName} {quote.vendorId?.ratingAvg ? `(${quote.vendorId.ratingAvg}★)` : ''} —{' '}
+          <span className="accent">{rupees(last.amount)}</span> <StatusPill status={quote.status} />
         </p>
+        <ul className="rounds">
+          {quote.rounds.map((r, i) => (
+            <li key={`${r.at}-${i}`}>
+              <strong>{r.by === 'vendor' ? 'Vendor' : 'You'}:</strong> {rupees(r.amount)}{' '}
+              {r.message ? `— ${r.message}` : ''}
+            </li>
+          ))}
+        </ul>
+        <small className="muted">
+          {countersUsed}/{MAX_COUNTERS} counter-offers used
+        </small>
       </div>
 
-      {/* Post New Requirement Form */}
-      <form onSubmit={handleCreateRequirement} className="panel-box" style={{ marginBottom: 0, display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '0.75rem', fontSize: '0.82rem' }}>
-        <input
-          required
-          placeholder="Event Title (e.g. College Fest Sound & Stage)"
-          value={form.eventType}
-          onChange={(e) => setForm({ ...form, eventType: e.target.value })}
-          style={inputStyle}
-        />
-        <input
-          required
-          type="date"
-          value={form.date}
-          onChange={(e) => setForm({ ...form, date: e.target.value })}
-          style={inputStyle}
-        />
-        <input
-          required
-          type="number"
-          placeholder="Guest Count"
-          value={form.guests}
-          onChange={(e) => setForm({ ...form, guests: e.target.value })}
-          style={inputStyle}
-        />
-        <input
-          required
-          placeholder="Venue Area in Jaipur"
-          value={form.area}
-          onChange={(e) => setForm({ ...form, area: e.target.value })}
-          style={inputStyle}
-        />
-        <input
-          required
-          type="number"
-          placeholder="Target Budget (₹)"
-          value={form.budget}
-          onChange={(e) => setForm({ ...form, budget: e.target.value })}
-          style={inputStyle}
-        />
-        <input
-          placeholder="Specific items, catering menu, or setup notes..."
-          value={form.notes}
-          onChange={(e) => setForm({ ...form, notes: e.target.value })}
-          style={inputStyle}
-        />
-        <button type="submit" className="btn-primary" style={{ justifyContent: 'center' }}>
-          <Send size={14} /> Broadcast Requirement
-        </button>
-      </form>
-
-      {/* Active Quote Threads */}
-      {requirements.map((req) => (
-        <div key={req.id} className="panel-box" style={{ marginBottom: 0 }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.5rem', borderBottom: '1px solid #e2e8f0', paddingBottom: '0.75rem', marginBottom: '0.85rem' }}>
-            <div>
-              <span style={{ fontSize: '0.72rem', fontWeight: '700', color: '#d97706' }}>
-                {req.area} • {req.date} • {req.guests} Guests
-              </span>
-              <h3 style={{ fontSize: '1.05rem', fontWeight: '800' }}>{req.eventType}</h3>
-              <p style={{ fontSize: '0.8rem', color: '#475569', marginTop: '0.2rem' }}>{req.notes}</p>
-            </div>
-            <div style={{ textAlign: 'right' }}>
-              <span style={{ fontSize: '0.75rem', fontWeight: '700', background: '#fef3c7', color: '#92400e', padding: '0.25rem 0.6rem', borderRadius: '0.35rem' }}>
-                Target Budget: ₹{req.budget}
-              </span>
-            </div>
+      <div className="quote-actions">
+        {myTurn && countersUsed < MAX_COUNTERS && (
+          <div className="inline-form">
+            <input
+              type="number"
+              min={1}
+              placeholder="Counter ₹"
+              value={counter}
+              onChange={(e) => setCounter(e.target.value)}
+            />
+            <button
+              type="button"
+              className="btn-outline"
+              disabled={!counter}
+              onClick={() =>
+                act(
+                  () =>
+                    api.post(`/quotes/${quote.id}/counter`, {
+                      amount: toPaise(counter),
+                    }),
+                  'Counter-offer sent.',
+                ).then(() => setCounter(''))
+              }
+            >
+              <RefreshCw size={12} /> Counter
+            </button>
           </div>
-
-          {req.bids.length === 0 ? (
-            <p style={{ fontSize: '0.8rem', color: '#64748b' }}>Awaiting vendor quotes from nearby Jaipur partners...</p>
-          ) : (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.65rem' }}>
-              {req.bids.map((bid) => (
-                <div key={bid.id} style={{ background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: '0.5rem', padding: '0.8rem', display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.75rem', alignItems: 'center' }}>
-                  <div>
-                    <p style={{ fontWeight: '700', fontSize: '0.9rem' }}>
-                      {bid.vendor} — <span style={{ color: '#d97706' }}>₹{bid.amount}</span>{' '}
-                      <span style={{ fontSize: '0.7rem', color: '#64748b' }}>(Round {bid.round}/3)</span>
-                    </p>
-                    <p style={{ fontSize: '0.78rem', color: '#64748b' }}>{bid.note}</p>
-                  </div>
-
-                  {bid.accepted ? (
-                    <span style={{ color: '#16a34a', fontWeight: '700', fontSize: '0.8rem', display: 'flex', alignItems: 'center', gap: '0.3rem' }}>
-                      <CheckCircle size={15} /> Quote Accepted
-                    </span>
-                  ) : (
-                    <div style={{ display: 'flex', gap: '0.4rem', flexWrap: 'wrap' }}>
-                      {bid.round < 3 && (
-                        <>
-                          <input
-                            type="number"
-                            placeholder="Counter ₹"
-                            value={counterValues[bid.id] || ''}
-                            onChange={(e) => setCounterValues({ ...counterValues, [bid.id]: e.target.value })}
-                            style={{ width: '95px', padding: '0.35rem 0.5rem', borderRadius: '0.35rem', border: '1px solid #cbd5e1', fontSize: '0.78rem' }}
-                          />
-                          <button
-                            type="button"
-                            onClick={() => handleCounterOffer(req.id, bid.id)}
-                            style={{ background: '#fff', border: '1px solid #cbd5e1', padding: '0.35rem 0.65rem', borderRadius: '0.35rem', fontSize: '0.75rem', fontWeight: '700', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '0.25rem' }}
-                          >
-                            <RefreshCw size={12} /> Counter
-                          </button>
-                        </>
-                      )}
-                      <button
-                        type="button"
-                        onClick={() => handleAcceptBid(req.id, bid.id)}
-                        className="btn-primary"
-                        style={{ padding: '0.35rem 0.75rem', fontSize: '0.75rem' }}
-                      >
-                        Accept Quote
-                      </button>
-                    </div>
-                  )}
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
-      ))}
+        )}
+        {myTurn && (
+          <div className="inline-form">
+            <select value={payment} onChange={(e) => setPayment(e.target.value)} aria-label="Payment option">
+              <option value="advance">Pay 30% advance now</option>
+              <option value="full">Pay in full now</option>
+            </select>
+            <button type="button" className="btn-primary" onClick={accept}>
+              <CheckCircle size={14} /> Accept and pay
+            </button>
+            <button
+              type="button"
+              className="btn-danger-soft"
+              onClick={() => act(() => api.post(`/quotes/${quote.id}/reject`), 'Quote declined.')}
+            >
+              <XCircle size={14} /> Decline
+            </button>
+          </div>
+        )}
+        {open && !myTurn && <small className="muted">Waiting for the vendor to respond to your counter.</small>}
+        <button type="button" className="btn-outline" onClick={() => onChat(quote)}>
+          <MessageCircle size={14} /> Chat
+        </button>
+      </div>
     </div>
   );
 }
 
-const inputStyle = {
-  padding: '0.5rem 0.65rem',
-  borderRadius: '0.4rem',
-  border: '1px solid #cbd5e1',
-  fontSize: '0.8rem',
-};
+export default function QuotesPage() {
+  const [form, setForm] = useState(EMPTY);
+  const [error, setError] = useState(null);
+  const [message, setMessage] = useState('');
+  const [chat, setChat] = useState(null);
+
+  const load = useCallback(() => api.get('/requirements/mine'), []);
+  const requirements = useResource(load, []);
+  const { reload } = requirements;
+  const onQuote = useCallback(() => reload(), [reload]);
+  useSocketEvent('quote:new', onQuote);
+  useSocketEvent('quote:updated', onQuote);
+
+  const post = async (e) => {
+    e.preventDefault();
+    setError(null);
+    if (!form.location) {
+      setError('Search and pick the venue area so nearby vendors can be notified.');
+      return;
+    }
+    try {
+      const { notifiedVendors } = await api.post('/requirements', {
+        eventType: form.eventType,
+        eventDate: form.eventDate,
+        guests: Number(form.guests) || undefined,
+        budgetMin: form.budgetMin ? toPaise(form.budgetMin) : undefined,
+        budgetMax: form.budgetMax ? toPaise(form.budgetMax) : undefined,
+        details: form.details,
+        address: form.address,
+        location: form.location,
+      });
+      setMessage(
+        `Requirement posted. ${notifiedVendors} nearby vendor${notifiedVendors === 1 ? ' was' : 's were'} notified.`,
+      );
+      setForm(EMPTY);
+      reload();
+    } catch (err) {
+      setError(err);
+    }
+  };
+
+  return (
+    <div className="stack" style={{ maxWidth: '960px', margin: '0 auto' }}>
+      <div className="panel-box" style={{ marginBottom: 0 }}>
+        <h1 className="panel-title big">
+          <FileText size={20} color="#d97706" /> Custom Event Quotes
+        </h1>
+        <p className="muted">
+          Post a catering, tent or multi-item requirement and negotiate with verified Jaipur vendors (up to 3
+          counter-offers).
+        </p>
+      </div>
+
+      <SuccessBanner message={message} />
+      <ErrorBanner error={error || requirements.error} onRetry={requirements.error ? reload : undefined} />
+
+      <form onSubmit={post} className="panel-box form-grid" style={{ marginBottom: 0 }}>
+        <label>
+          Event
+          <input
+            required
+            minLength={2}
+            placeholder="e.g. College fest sound and stage"
+            value={form.eventType}
+            onChange={(e) => setForm({ ...form, eventType: e.target.value })}
+          />
+        </label>
+        <label>
+          Date
+          <input
+            required
+            type="date"
+            min={daysFromToday(1)}
+            value={form.eventDate}
+            onChange={(e) => setForm({ ...form, eventDate: e.target.value })}
+          />
+        </label>
+        <label>
+          Guests
+          <input
+            type="number"
+            min={1}
+            value={form.guests}
+            onChange={(e) => setForm({ ...form, guests: e.target.value })}
+          />
+        </label>
+        <label>
+          Budget from (₹)
+          <input
+            type="number"
+            min={0}
+            value={form.budgetMin}
+            onChange={(e) => setForm({ ...form, budgetMin: e.target.value })}
+          />
+        </label>
+        <label>
+          Budget up to (₹)
+          <input
+            type="number"
+            min={0}
+            value={form.budgetMax}
+            onChange={(e) => setForm({ ...form, budgetMax: e.target.value })}
+          />
+        </label>
+        <label className="span-2">
+          Details
+          <input
+            placeholder="Items, menu, setup notes..."
+            value={form.details}
+            onChange={(e) => setForm({ ...form, details: e.target.value })}
+          />
+        </label>
+        <div className="span-2">
+          <AddressSearch
+            onPick={(r) =>
+              setForm({
+                ...form,
+                location: { lat: r.lat, lng: r.lng },
+                address: r.label.split(',').slice(0, 3).join(','),
+              })
+            }
+          />
+          {form.location && <small className="good">Venue set: {form.address}</small>}
+        </div>
+        <button type="submit" className="btn-primary span-2" style={{ justifyContent: 'center' }}>
+          <Send size={14} /> Broadcast requirement
+        </button>
+      </form>
+
+      {requirements.loading ? (
+        <Loading label="Loading your requirements..." />
+      ) : requirements.data.length === 0 ? (
+        <Empty title="No requirements yet">Post one above and nearby vendors will send quotes.</Empty>
+      ) : (
+        requirements.data.map((req) => (
+          <div key={req.id} className="panel-box" style={{ marginBottom: 0 }}>
+            <div className="booking-head">
+              <div>
+                <span className="accent small">
+                  {req.address} • {shortDate(req.eventDate)} • {req.guests} guests
+                </span>
+                <h3>{req.eventType}</h3>
+                <p className="muted">{req.details}</p>
+              </div>
+              <div style={{ textAlign: 'right' }}>
+                <StatusPill status={req.status} />
+                {req.budgetMax > 0 && (
+                  <p className="muted">
+                    Budget {rupees(req.budgetMin)} – {rupees(req.budgetMax)}
+                  </p>
+                )}
+              </div>
+            </div>
+            {req.quotes.length === 0 ? (
+              <p className="muted">Waiting for quotes from nearby vendors...</p>
+            ) : (
+              req.quotes.map((q) => (
+                <QuoteCard
+                  key={q.id}
+                  quote={q}
+                  requirement={req}
+                  onChanged={reload}
+                  onChat={(quote) =>
+                    setChat({
+                      id: quote.id,
+                      title: `Chat with ${quote.vendorId?.businessName}`,
+                    })
+                  }
+                  setError={setError}
+                  setMessage={setMessage}
+                />
+              ))
+            )}
+          </div>
+        ))
+      )}
+
+      {chat && <ChatPanel threadId={chat.id} title={chat.title} onClose={() => setChat(null)} />}
+    </div>
+  );
+}

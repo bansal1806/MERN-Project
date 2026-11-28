@@ -1,560 +1,731 @@
-import React, { useState, useEffect } from 'react';
+import { useCallback, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
-  Plus,
-  CheckCircle,
-  XCircle,
-  Camera,
-  Calendar,
-  FileText,
-  IndianRupee,
+  LayoutDashboard,
   Package,
-  Send,
-  ShieldCheck,
+  CalendarDays,
+  ClipboardList,
+  FileText,
+  Plus,
+  Pause,
+  Play,
+  Check,
+  X,
+  Truck,
+  RotateCcw,
+  MessageCircle,
+  IndianRupee,
 } from 'lucide-react';
-import { apiFetch } from '../services/api';
-import { useAuth } from '../context/AuthContext';
+import { api, apiList } from '../services/api';
+import { useResource } from '../hooks/useResource';
+import { useSocketEvent } from '../hooks/useSocketEvent';
+import { dateRange, daysFromToday, imageOf, itemsTitle, rupees, shortDate, toPaise } from '../utils/format';
+import { Empty, ErrorBanner, Loading, StatusPill, SuccessBanner } from '../components/Feedback';
+import PhotoUploader from '../components/PhotoUploader';
+import ChatPanel from '../components/ChatPanel';
 
-export default function VendorDashboardPage({ bookings = [], setBookings }) {
-  const { user } = useAuth();
-  const [activeTab, setActiveTab] = useState('orders');
+const TABS = [
+  { id: 'overview', label: 'Earnings', icon: LayoutDashboard },
+  { id: 'orders', label: 'Orders', icon: ClipboardList },
+  { id: 'listings', label: 'Listings', icon: Package },
+  { id: 'calendar', label: 'Calendar', icon: CalendarDays },
+  { id: 'quotes', label: 'Quote requests', icon: FileText },
+];
+const MIN_PHOTOS = 3;
+const NEW_LISTING = {
+  type: 'rental',
+  categoryId: '',
+  title: '',
+  description: '',
+  quantity: 1,
+  pricePerDay: '',
+  depositPerUnit: '',
+  deliveryFee: '',
+  setupFee: '',
+  priceFrom: '',
+  priceTo: '',
+  priceUnit: 'per_event',
+};
 
-  const [myItems, setMyItems] = useState([
-    { id: 'v1', title: 'Traditional Marigold & Rose Backdrop Set', category: 'Backdrops & Mandaps', type: 'rental', price: 2500, deposit: 1500, stock: 3, status: 'active' },
-    { id: 'v2', title: 'Royal Velvet Maharaja Chairs (Pair)', category: 'Tents & Seating', type: 'rental', price: 1800, deposit: 1000, stock: 5, status: 'active' },
-  ]);
-  const [showAddForm, setShowAddForm] = useState(false);
-  const [newItem, setNewItem] = useState({
-    title: '',
-    category: 'Backdrops & Mandaps',
-    type: 'rental',
-    price: '',
-    deposit: '',
-    stock: 2,
-    deliveryFee: 300,
-    setupFee: 500,
-  });
+function Overview() {
+  const [month, setMonth] = useState(() => new Date().toISOString().slice(0, 7));
+  const load = useCallback(() => api.get('/vendor/earnings', { month }), [month]);
+  const earnings = useResource(load);
 
-  const [blockedDates, setBlockedDates] = useState([
-    { id: 'blk_1', listingTitle: 'Traditional Marigold & Rose Backdrop Set', date: '2026-12-31', reason: 'Offline wedding booking' },
-  ]);
-  const [blockForm, setBlockForm] = useState({ listingTitle: 'Traditional Marigold & Rose Backdrop Set', date: '', reason: '' });
+  if (earnings.loading) return <Loading label="Loading earnings..." />;
+  if (earnings.error) return <ErrorBanner error={earnings.error} onRetry={earnings.reload} />;
+  const e = earnings.data;
 
-  const [openLeads, setOpenLeads] = useState([
-    { id: 'lead_1', eventType: 'Housing Society Lohri Celebration', date: '2027-01-13', guests: 150, budget: '₹12,000', area: 'Malviya Nagar', quotedAmount: '', sent: false },
-    { id: 'lead_2', eventType: 'Birthday Backdrop & Balloon Arch', date: '2026-12-29', guests: 40, budget: '₹4,500', area: 'C-Scheme', quotedAmount: '', sent: false },
-  ]);
+  return (
+    <div className="stack">
+      <label className="inline-form">
+        Month
+        <input type="month" value={month} onChange={(ev) => setMonth(ev.target.value)} />
+      </label>
+      <div className="stat-grid">
+        <div className="stat-card">
+          <span>Payout this month</span>
+          <strong>{rupees(e.month.payout)}</strong>
+          <small>{e.month.bookings} bookings</small>
+        </div>
+        <div className="stat-card">
+          <span>Paid out so far</span>
+          <strong>{rupees(e.paid.payout)}</strong>
+          <small>{e.paid.bookings} bookings</small>
+        </div>
+        <div className="stat-card">
+          <span>Upcoming payouts</span>
+          <strong>{rupees(e.upcoming.payout)}</strong>
+          <small>{e.upcoming.bookings} bookings</small>
+        </div>
+        <div className="stat-card">
+          <span>Commission rate</span>
+          <strong>{Math.round((e.commissionRate ?? 0) * 100)}%</strong>
+          <small>Paid commission {rupees(e.paid.commission + e.upcoming.commission)}</small>
+        </div>
+      </div>
+    </div>
+  );
+}
 
-  const [handoverModal, setHandoverModal] = useState(null);
-  const [returnCondition, setReturnCondition] = useState('good');
-  const [damageClaim, setDamageClaim] = useState('');
-  const [photoCount, setPhotoCount] = useState(3);
+function OrderCard({ booking, onDone, setError, setMessage, onChat }) {
+  const [photos, setPhotos] = useState([]);
+  const [condition, setCondition] = useState('good');
+  const [claim, setClaim] = useState('');
+  const st = booking.status;
+  const urls = photos.map((p) => p.url).filter(Boolean);
 
-  useEffect(() => {
-    const loadVendorData = async () => {
-      try {
-        const [listingsRes, ordersRes] = await Promise.allSettled([
-          apiFetch('/listings/vendor/me'),
-          apiFetch('/bookings/vendor'),
-        ]);
-
-        if (listingsRes.status === 'fulfilled') {
-          const rawListings = Array.isArray(listingsRes.value) ? listingsRes.value : listingsRes.value.listings || [];
-          if (rawListings.length > 0) {
-            setMyItems(
-              rawListings.map((it) => ({
-                ...it,
-                id: it._id || it.id,
-                price: it.pricePerDay ?? it.price,
-                deposit: it.depositPerUnit ?? it.deposit ?? 0,
-                stock: it.quantity ?? it.stock ?? 1,
-              }))
-            );
-          }
-        }
-
-        if (ordersRes.status === 'fulfilled' && setBookings) {
-          const rawOrders = Array.isArray(ordersRes.value) ? ordersRes.value : ordersRes.value.bookings || [];
-          if (rawOrders.length > 0) {
-            setBookings(
-              rawOrders.map((b) => ({
-                ...b,
-                id: b._id || b.id,
-                title: b.title || b.items?.map((i) => i.title).join(', ') || 'Rental Order',
-                dates: b.dates || (b.startDate && b.endDate ? `${b.startDate.slice(0, 10)} to ${b.endDate.slice(0, 10)}` : 'Scheduled'),
-                total: b.totalAmount ?? b.total ?? 0,
-              }))
-            );
-          }
-        }
-      } catch {
-        // Fallback to local state
-      }
-    };
-
-    loadVendorData();
-  }, [setBookings]);
-
-  const handleAddListing = async (e) => {
-    e.preventDefault();
-    const payload = {
-      title: newItem.title,
-      category: newItem.category,
-      type: newItem.type,
-      pricePerDay: Number(newItem.price),
-      depositPerUnit: Number(newItem.deposit || 0),
-      quantity: Number(newItem.stock),
-      deliveryFee: Number(newItem.deliveryFee),
-      setupFee: Number(newItem.setupFee),
-    };
-
-    let savedId = `v_${Date.now()}`;
+  const run = async (fn, success) => {
+    setError(null);
     try {
-      const data = await apiFetch('/listings', {
-        method: 'POST',
-        body: JSON.stringify(payload),
-      });
-      savedId = data.listing?._id || data._id || savedId;
-    } catch {
-      // Fallback to local state
+      await fn();
+      setMessage(success);
+      setPhotos([]);
+      onDone();
+    } catch (err) {
+      setError(err);
     }
-
-    setMyItems([
-      {
-        id: savedId,
-        title: newItem.title,
-        category: newItem.category,
-        type: newItem.type,
-        price: Number(newItem.price),
-        deposit: Number(newItem.deposit || 0),
-        stock: Number(newItem.stock),
-        status: 'pending_review',
-      },
-      ...myItems,
-    ]);
-    setShowAddForm(false);
-    setNewItem({ title: '', category: 'Backdrops & Mandaps', type: 'rental', price: '', deposit: '', stock: 2, deliveryFee: 300, setupFee: 500 });
   };
 
-  const toggleListingStatus = async (id) => {
-    const target = myItems.find((it) => it.id === id);
-    const nextStatus = target?.status === 'active' ? 'paused' : 'active';
-    try {
-      await apiFetch(`/listings/${id}`, {
-        method: 'PATCH',
-        body: JSON.stringify({ status: nextStatus }),
-      });
-    } catch {
-      // Fallback
-    }
-    setMyItems(myItems.map((it) => (it.id === id ? { ...it, status: nextStatus } : it)));
-  };
-
-  const handleBlockDate = async (e) => {
-    e.preventDefault();
-    if (!blockForm.date) return;
-    try {
-      await apiFetch('/vendors/availability', {
-        method: 'POST',
-        body: JSON.stringify(blockForm),
-      });
-    } catch {
-      // Fallback
-    }
-    setBlockedDates([{ id: `blk_${Date.now()}`, ...blockForm }, ...blockedDates]);
-    setBlockForm({ ...blockForm, date: '', reason: '' });
-  };
-
-  const updateOrderStatus = async (id, nextStatus, extra = {}) => {
-    try {
-      await apiFetch(`/bookings/${id}/status`, {
-        method: 'PATCH',
-        body: JSON.stringify({ status: nextStatus, ...extra }),
-      });
-    } catch {
-      // Fallback
-    }
-    if (!setBookings) return;
-    setBookings(bookings.map((b) => (b.id === id ? { ...b, status: nextStatus } : b)));
-  };
-
-  const submitHandover = async (e) => {
-    e.preventDefault();
-    if (!handoverModal) return;
-    const nextStatus =
-      handoverModal.stage === 'deliver'
-        ? 'delivered'
-        : returnCondition === 'damaged'
-        ? 'disputed'
-        : 'returned';
-    await updateOrderStatus(handoverModal.bookingId, nextStatus, {
-      stage: handoverModal.stage,
-      returnCondition,
-      damageClaim: Number(damageClaim || 0),
-    });
-    setHandoverModal(null);
-    setReturnCondition('good');
-    setDamageClaim('');
-  };
-
-  const sendLeadQuote = async (leadId) => {
-    const lead = openLeads.find((l) => l.id === leadId);
-    if (!lead?.quotedAmount) return;
-    try {
-      await apiFetch(`/quotes/${leadId}/bid`, {
-        method: 'POST',
-        body: JSON.stringify({ amount: Number(lead.quotedAmount) }),
-      });
-    } catch {
-      // Fallback
-    }
-    setOpenLeads(openLeads.map((l) => (l.id === leadId ? { ...l, sent: true } : l)));
+  const reject = () => {
+    const reason = window.prompt('Why are you rejecting this booking? The customer gets a full refund.');
+    if (reason && reason.trim().length >= 3)
+      run(() => api.post(`/vendor/bookings/${booking.id}/reject`, { reason }), 'Booking rejected and refunded.');
   };
 
   return (
-    <div>
-      <div className="panel-box" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '1rem' }}>
+    <div className="panel-box" style={{ marginBottom: 0 }}>
+      <div className="booking-head">
         <div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-            <h1 style={{ fontSize: '1.35rem', fontWeight: '800' }}>{user?.businessName || 'Royal Decorators Jaipur'}</h1>
-            <span style={{ background: '#dcfce7', color: '#166534', padding: '0.2rem 0.6rem', borderRadius: '9999px', fontSize: '0.7rem', fontWeight: '700', display: 'inline-flex', alignItems: 'center', gap: '0.25rem' }}>
-              <ShieldCheck size={13} /> KYC VERIFIED
-            </span>
-          </div>
-          <p style={{ fontSize: '0.8rem', color: '#64748b', marginTop: '0.2rem' }}>
-            Service Radius: 20 km • Commission Tier: Free (12%) • Razorpay Route Active
+          <span className="booking-no">{booking.bookingNo}</span>
+          <h3>{itemsTitle(booking)}</h3>
+          <p className="muted">
+            {dateRange(booking.startDate, booking.endDate)} • {booking.customer?.name}
+            {booking.customer?.phone ? ` • ${booking.customer.phone}` : ''}
+          </p>
+          <p className="muted">
+            {booking.eventAddress?.line1 ? `${booking.eventAddress.line1}, ` : ''}
+            {booking.eventAddress?.city} {booking.eventAddress?.pincode}
+          </p>
+          <p className="small">
+            Your payout: <strong>{rupees(booking.amounts?.vendorPayout)}</strong>
           </p>
         </div>
-
-        <div style={{ display: 'flex', gap: '0.5rem' }}>
-          <Link to="/vendor/onboarding" style={{ padding: '0.5rem 0.85rem', borderRadius: '0.45rem', border: '1px solid #cbd5e1', textDecoration: 'none', color: '#334155', fontSize: '0.78rem', fontWeight: '700' }}>
-            Update KYC / Bank
-          </Link>
-          <button type="button" onClick={() => { setActiveTab('listings'); setShowAddForm(true); }} className="btn-primary" style={{ fontSize: '0.78rem' }}>
-            <Plus size={15} /> Add Listing
-          </button>
-        </div>
+        <StatusPill status={st} />
       </div>
 
-      <div style={{ display: 'flex', gap: '0.5rem', overflowX: 'auto', marginBottom: '1.25rem' }}>
-        {[
-          { id: 'orders', label: `Orders & Handovers (${bookings.length})`, icon: CheckCircle },
-          { id: 'listings', label: `My Listings (${myItems.length})`, icon: Package },
-          { id: 'calendar', label: 'Stock Calendar', icon: Calendar },
-          { id: 'quotes', label: `Open Quotes (${openLeads.length})`, icon: FileText },
-          { id: 'earnings', label: 'Earnings & Payouts', icon: IndianRupee },
-        ].map((tab) => {
-          const Icon = tab.icon;
-          const active = activeTab === tab.id;
-          return (
-            <button
-              key={tab.id}
-              type="button"
-              onClick={() => setActiveTab(tab.id)}
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: '0.4rem',
-                padding: '0.55rem 0.95rem',
-                borderRadius: '0.5rem',
-                border: active ? 'none' : '1px solid #e2e8f0',
-                background: active ? '#0f172a' : '#fff',
-                color: active ? '#f59e0b' : '#475569',
-                fontWeight: '700',
-                fontSize: '0.8rem',
-                cursor: 'pointer',
-                whiteSpace: 'nowrap',
-              }}
-            >
-              <Icon size={15} /> {tab.label}
-            </button>
-          );
-        })}
-      </div>
-
-      {activeTab === 'orders' && (
-        <div className="panel-box">
-          <h2 style={{ fontSize: '1.1rem', fontWeight: '800', marginBottom: '0.75rem' }}>Order Pipeline & Photo Handover</h2>
-          {bookings.map((b) => {
-            const st = (b.status || 'confirmed').toLowerCase();
-            return (
-              <div key={b.id} style={{ border: '1px solid #e2e8f0', borderRadius: '0.6rem', padding: '1rem', marginBottom: '0.85rem', background: '#f8fafc' }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.5rem', marginBottom: '0.75rem' }}>
-                  <div>
-                    <span style={{ fontSize: '0.72rem', fontWeight: '700', background: '#fef3c7', color: '#92400e', padding: '0.15rem 0.45rem', borderRadius: '0.25rem' }}>
-                      {b.bookingNo}
-                    </span>
-                    <h3 style={{ fontSize: '0.95rem', fontWeight: '700', marginTop: '0.25rem' }}>{b.title}</h3>
-                    <p style={{ fontSize: '0.78rem', color: '#64748b' }}>Customer: {b.customerName} • Dates: {b.dates} • Order Value: ₹{b.total}</p>
-                  </div>
-                  <span style={{ height: 'fit-content', padding: '0.25rem 0.65rem', borderRadius: '9999px', fontSize: '0.72rem', fontWeight: '700', textTransform: 'uppercase', background: '#e0f2fe', color: '#0369a1' }}>
-                    {st.replace('_', ' ')}
-                  </span>
-                </div>
-
-                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem' }}>
-                  {st === 'pending_vendor' && (
-                    <>
-                      <button type="button" onClick={() => updateOrderStatus(b.id, 'confirmed')} className="btn-primary" style={{ fontSize: '0.78rem' }}>
-                        <CheckCircle size={14} /> Accept Order
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => updateOrderStatus(b.id, 'cancelled')}
-                        style={{ background: '#fee2e2', color: '#991b1b', border: 'none', padding: '0.45rem 0.85rem', borderRadius: '0.4rem', fontSize: '0.78rem', fontWeight: '700', cursor: 'pointer' }}
-                      >
-                        <XCircle size={14} /> Reject Request
-                      </button>
-                    </>
-                  )}
-
-                  {st === 'confirmed' && (
-                    <button
-                      type="button"
-                      onClick={() => setHandoverModal({ bookingId: b.id, stage: 'deliver' })}
-                      className="btn-primary"
-                      style={{ fontSize: '0.78rem' }}
-                    >
-                      <Camera size={14} /> Upload Delivery Photos (Min 3)
-                    </button>
-                  )}
-
-                  {st === 'delivered' && (
-                    <button
-                      type="button"
-                      onClick={() => setHandoverModal({ bookingId: b.id, stage: 'return' })}
-                      className="btn-dark"
-                      style={{ fontSize: '0.78rem', padding: '0.45rem 0.85rem' }}
-                    >
-                      <Camera size={14} /> Upload Return Photos & Inspect
-                    </button>
-                  )}
-                </div>
-              </div>
-            );
-          })}
-        </div>
+      {['confirmed', 'in_use', 'returned'].includes(st) && (
+        <PhotoUploader
+          purpose="handover"
+          value={photos}
+          onChange={setPhotos}
+          max={10}
+          label={st === 'confirmed' ? 'Delivery photos' : 'Return photos'}
+        />
       )}
-
-      {activeTab === 'listings' && (
-        <div className="panel-box">
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem' }}>
-            <h2 style={{ fontSize: '1.1rem', fontWeight: '800' }}>Inventory & Service Catalogue</h2>
-            <button type="button" onClick={() => setShowAddForm(!showAddForm)} className="btn-primary" style={{ fontSize: '0.78rem' }}>
-              <Plus size={15} /> {showAddForm ? 'Close Form' : 'New Listing'}
-            </button>
-          </div>
-
-          {showAddForm && (
-            <form onSubmit={handleAddListing} style={{ background: '#f8fafc', padding: '1rem', borderRadius: '0.5rem', border: '1px solid #e2e8f0', marginBottom: '1.25rem', display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '0.75rem', fontSize: '0.8rem' }}>
-              <input required placeholder="Listing Title *" value={newItem.title} onChange={(e) => setNewItem({ ...newItem, title: e.target.value })} style={{ padding: '0.5rem', borderRadius: '0.35rem', border: '1px solid #cbd5e1' }} />
-              <select value={newItem.category} onChange={(e) => setNewItem({ ...newItem, category: e.target.value })} style={{ padding: '0.5rem', borderRadius: '0.35rem', border: '1px solid #cbd5e1' }}>
-                <option>Backdrops & Mandaps</option>
-                <option>Lighting & Sound</option>
-                <option>Tents & Seating</option>
-                <option>Catering Equipment</option>
-              </select>
-              <input required type="number" placeholder="Price / Day (₹) *" value={newItem.price} onChange={(e) => setNewItem({ ...newItem, price: e.target.value })} style={{ padding: '0.5rem', borderRadius: '0.35rem', border: '1px solid #cbd5e1' }} />
-              <input required type="number" placeholder="Security Deposit (₹) *" value={newItem.deposit} onChange={(e) => setNewItem({ ...newItem, deposit: e.target.value })} style={{ padding: '0.5rem', borderRadius: '0.35rem', border: '1px solid #cbd5e1' }} />
-              <input required type="number" min={1} placeholder="Total Stock Qty" value={newItem.stock} onChange={(e) => setNewItem({ ...newItem, stock: e.target.value })} style={{ padding: '0.5rem', borderRadius: '0.35rem', border: '1px solid #cbd5e1' }} />
-              <button type="submit" className="btn-primary" style={{ justifyContent: 'center' }}>Save & Submit for Review</button>
-            </form>
+      {['in_use', 'returned'].includes(st) && booking.source !== 'quote' && (
+        <div className="inline-form">
+          <select value={condition} onChange={(e) => setCondition(e.target.value)} aria-label="Condition">
+            <option value="good">Returned in good condition</option>
+            <option value="damaged">Damaged or missing items</option>
+          </select>
+          {condition === 'damaged' && (
+            <input
+              type="number"
+              min={1}
+              placeholder="Claim ₹"
+              value={claim}
+              onChange={(e) => setClaim(e.target.value)}
+            />
           )}
-
-          <table className="data-table">
-            <thead>
-              <tr>
-                <th>Item Title</th>
-                <th>Category</th>
-                <th>Rate / Deposit</th>
-                <th>Stock</th>
-                <th>Status</th>
-                <th>Action</th>
-              </tr>
-            </thead>
-            <tbody>
-              {myItems.map((it) => (
-                <tr key={it.id}>
-                  <td><strong>{it.title}</strong></td>
-                  <td>{it.category}</td>
-                  <td>₹{it.price}/day • Dep ₹{it.deposit}</td>
-                  <td>{it.stock} units</td>
-                  <td style={{ textTransform: 'capitalize', fontWeight: '700', color: it.status === 'active' ? '#16a34a' : '#d97706' }}>{it.status.replace('_', ' ')}</td>
-                  <td>
-                    <button type="button" onClick={() => toggleListingStatus(it.id)} style={{ padding: '0.3rem 0.65rem', borderRadius: '0.35rem', border: '1px solid #cbd5e1', background: '#fff', fontSize: '0.75rem', cursor: 'pointer' }}>
-                      {it.status === 'active' ? 'Pause' : 'Activate'}
-                    </button>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
         </div>
       )}
 
-      {activeTab === 'calendar' && (
-        <div className="panel-box">
-          <h2 style={{ fontSize: '1.1rem', fontWeight: '800', marginBottom: '0.25rem' }}>Manual Availability & Date Blocker</h2>
-          <p style={{ fontSize: '0.78rem', color: '#64748b', marginBottom: '1rem' }}>
-            Block dates for offline bookings or maintenance (online bookings automatically add a +1 buffer day).
-          </p>
+      <div className="action-row">
+        {st === 'pending_vendor' && (
+          <>
+            <button
+              type="button"
+              className="btn-primary"
+              onClick={() => run(() => api.post(`/vendor/bookings/${booking.id}/accept`), 'Booking accepted.')}
+            >
+              <Check size={14} /> Accept
+            </button>
+            <button type="button" className="btn-danger-soft" onClick={reject}>
+              <X size={14} /> Reject
+            </button>
+          </>
+        )}
+        {st === 'confirmed' && (
+          <button
+            type="button"
+            className="btn-primary"
+            onClick={() =>
+              run(
+                () =>
+                  api.post(`/vendor/bookings/${booking.id}/deliver`, {
+                    photos: urls,
+                  }),
+                'Marked as delivered.',
+              )
+            }
+          >
+            <Truck size={14} /> {booking.source === 'quote' ? 'Mark service delivered' : 'Mark delivered'}
+          </button>
+        )}
+        {st === 'in_use' && booking.source !== 'quote' && (
+          <button
+            type="button"
+            className="btn-primary"
+            disabled={urls.length < MIN_PHOTOS}
+            title={urls.length < MIN_PHOTOS ? `Upload at least ${MIN_PHOTOS} return photos` : undefined}
+            onClick={() =>
+              run(
+                () =>
+                  api.post(`/vendor/bookings/${booking.id}/return`, {
+                    photos: urls,
+                    condition,
+                    ...(condition === 'damaged' && claim ? { claimAmount: toPaise(claim) } : {}),
+                  }),
+                'Return recorded.',
+              )
+            }
+          >
+            <RotateCcw size={14} /> Record return ({urls.length}/{MIN_PHOTOS} photos)
+          </button>
+        )}
+        {st === 'returned' && (
+          <button
+            type="button"
+            className="btn-dark"
+            onClick={() =>
+              run(
+                () =>
+                  api.post(`/vendor/bookings/${booking.id}/condition`, {
+                    condition,
+                    ...(urls.length ? { photos: urls } : {}),
+                    ...(condition === 'damaged' && claim ? { claimAmount: toPaise(claim) } : {}),
+                  }),
+                'Condition saved.',
+              )
+            }
+          >
+            Confirm condition
+          </button>
+        )}
+        {!['awaiting_payment', 'cancelled'].includes(st) && (
+          <button type="button" className="btn-outline" onClick={() => onChat(booking)}>
+            <MessageCircle size={14} /> Chat
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
 
-          <form onSubmit={handleBlockDate} style={{ display: 'flex', flexWrap: 'wrap', gap: '0.6rem', marginBottom: '1.25rem', fontSize: '0.8rem' }}>
-            <select value={blockForm.listingTitle} onChange={(e) => setBlockForm({ ...blockForm, listingTitle: e.target.value })} style={{ padding: '0.5rem', borderRadius: '0.4rem', border: '1px solid #cbd5e1' }}>
-              {myItems.map((i) => <option key={i.id}>{i.title}</option>)}
-            </select>
-            <input required type="date" value={blockForm.date} onChange={(e) => setBlockForm({ ...blockForm, date: e.target.value })} style={{ padding: '0.5rem', borderRadius: '0.4rem', border: '1px solid #cbd5e1' }} />
-            <input placeholder="Reason (e.g., Offline function)" value={blockForm.reason} onChange={(e) => setBlockForm({ ...blockForm, reason: e.target.value })} style={{ padding: '0.5rem', borderRadius: '0.4rem', border: '1px solid #cbd5e1', flex: 1 }} />
-            <button type="submit" className="btn-dark" style={{ padding: '0.5rem 1rem' }}>Block Date</button>
-          </form>
+function Orders({ onChat }) {
+  const [error, setError] = useState(null);
+  const [message, setMessage] = useState('');
+  const load = useCallback(() => apiList('/vendor/bookings', { query: { limit: 50 } }), []);
+  const orders = useResource(load, { items: [], meta: {} });
+  const { reload } = orders;
+  const onStatus = useCallback(() => reload(), [reload]);
+  useSocketEvent('booking:status', onStatus);
 
-          <table className="data-table">
-            <thead>
-              <tr>
-                <th>Listing</th>
-                <th>Blocked Date</th>
-                <th>Reason</th>
-                <th>Remove</th>
-              </tr>
-            </thead>
-            <tbody>
-              {blockedDates.map((blk) => (
-                <tr key={blk.id}>
-                  <td><strong>{blk.listingTitle}</strong></td>
-                  <td>{blk.date}</td>
-                  <td>{blk.reason || 'Manual block'}</td>
-                  <td>
-                    <button type="button" onClick={() => setBlockedDates(blockedDates.filter((x) => x.id !== blk.id))} style={{ color: '#dc2626', background: 'none', border: 'none', fontWeight: '700', cursor: 'pointer' }}>
-                      Unblock
-                    </button>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
+  if (orders.loading) return <Loading label="Loading orders..." />;
+  return (
+    <div className="stack">
+      <SuccessBanner message={message} />
+      <ErrorBanner error={orders.error || error} onRetry={orders.error ? reload : undefined} />
+      {orders.data.items.length === 0 && <Empty title="No orders yet">Bookings from customers appear here.</Empty>}
+      {orders.data.items.map((b) => (
+        <OrderCard key={b.id} booking={b} onDone={reload} setError={setError} setMessage={setMessage} onChat={onChat} />
+      ))}
+    </div>
+  );
+}
 
-      {activeTab === 'quotes' && (
-        <div className="panel-box">
-          <h2 style={{ fontSize: '1.1rem', fontWeight: '800', marginBottom: '0.75rem' }}>Nearby Event Quote Requests (Jaipur)</h2>
-          {openLeads.map((lead) => (
-            <div key={lead.id} style={{ padding: '0.9rem', border: '1px solid #e2e8f0', borderRadius: '0.5rem', marginBottom: '0.75rem', display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.75rem', alignItems: 'center' }}>
-              <div>
-                <span style={{ fontSize: '0.72rem', fontWeight: '700', color: '#d97706' }}>{lead.area} • {lead.date} • {lead.guests} Guests</span>
-                <h3 style={{ fontSize: '0.95rem', fontWeight: '700' }}>{lead.eventType}</h3>
-                <p style={{ fontSize: '0.78rem', color: '#64748b' }}>Customer Budget: {lead.budget}</p>
-              </div>
-              {lead.sent ? (
-                <span style={{ color: '#16a34a', fontWeight: '700', fontSize: '0.8rem' }}>✓ Quote Sent (₹{lead.quotedAmount})</span>
-              ) : (
-                <div style={{ display: 'flex', gap: '0.4rem' }}>
-                  <input
-                    type="number"
-                    placeholder="Your Quote ₹"
-                    value={lead.quotedAmount}
-                    onChange={(e) => setOpenLeads(openLeads.map((l) => (l.id === lead.id ? { ...l, quotedAmount: e.target.value } : l)))}
-                    style={{ width: '115px', padding: '0.45rem', borderRadius: '0.4rem', border: '1px solid #cbd5e1', fontSize: '0.8rem' }}
-                  />
-                  <button type="button" onClick={() => sendLeadQuote(lead.id)} className="btn-primary" style={{ fontSize: '0.78rem' }}>
-                    <Send size={14} /> Send Quote
-                  </button>
-                </div>
+function ListingForm({ categories, onCreated }) {
+  const [form, setForm] = useState(NEW_LISTING);
+  const [images, setImages] = useState([]);
+  const [error, setError] = useState(null);
+  const set = (key) => (e) => setForm({ ...form, [key]: e.target.value });
+  const rental = form.type === 'rental';
+  const choices = categories.filter((c) => !c.type || c.type === form.type);
+
+  const submit = async (e) => {
+    e.preventDefault();
+    setError(null);
+    const base = {
+      type: form.type,
+      categoryId: form.categoryId,
+      title: form.title,
+      description: form.description,
+      images: images.filter((i) => i.url).map((i) => ({ url: i.url, publicId: i.publicId })),
+    };
+    const body = rental
+      ? {
+          ...base,
+          quantity: Number(form.quantity),
+          pricePerDay: toPaise(form.pricePerDay),
+          depositPerUnit: toPaise(form.depositPerUnit || 0),
+          delivery: {
+            available: Boolean(form.deliveryFee),
+            baseFee: toPaise(form.deliveryFee || 0),
+          },
+          setup: {
+            available: Boolean(form.setupFee),
+            fee: toPaise(form.setupFee || 0),
+          },
+        }
+      : {
+          ...base,
+          priceFrom: toPaise(form.priceFrom),
+          priceTo: toPaise(form.priceTo || form.priceFrom),
+          priceUnit: form.priceUnit,
+        };
+    try {
+      await api.post('/vendor/listings', body);
+      setForm(NEW_LISTING);
+      setImages([]);
+      onCreated();
+    } catch (err) {
+      setError(err);
+    }
+  };
+
+  return (
+    <form onSubmit={submit} className="panel-box" style={{ marginBottom: 0 }}>
+      <h2 className="panel-title">
+        <Plus size={16} color="#d97706" /> New listing (goes live after admin review)
+      </h2>
+      <ErrorBanner error={error} />
+      <div className="form-grid">
+        <label>
+          Type
+          <select value={form.type} onChange={(e) => setForm({ ...form, type: e.target.value, categoryId: '' })}>
+            <option value="rental">Rental item</option>
+            <option value="service">Service (quote based)</option>
+          </select>
+        </label>
+        <label>
+          Category
+          <select required value={form.categoryId} onChange={set('categoryId')}>
+            <option value="">Choose...</option>
+            {choices.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.name}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="span-2">
+          Title
+          <input required minLength={3} value={form.title} onChange={set('title')} />
+        </label>
+        <label className="span-2">
+          Description
+          <textarea rows={2} value={form.description} onChange={set('description')} />
+        </label>
+        {rental ? (
+          <>
+            <label>
+              Units in stock
+              <input type="number" min={1} required value={form.quantity} onChange={set('quantity')} />
+            </label>
+            <label>
+              Price per day (₹)
+              <input type="number" min={1} required value={form.pricePerDay} onChange={set('pricePerDay')} />
+            </label>
+            <label>
+              Deposit per unit (₹)
+              <input type="number" min={0} value={form.depositPerUnit} onChange={set('depositPerUnit')} />
+            </label>
+            <label>
+              Delivery fee (₹, blank for pickup only)
+              <input type="number" min={0} value={form.deliveryFee} onChange={set('deliveryFee')} />
+            </label>
+            <label>
+              Setup fee (₹, blank if no setup)
+              <input type="number" min={0} value={form.setupFee} onChange={set('setupFee')} />
+            </label>
+          </>
+        ) : (
+          <>
+            <label>
+              Price from (₹)
+              <input type="number" min={1} required value={form.priceFrom} onChange={set('priceFrom')} />
+            </label>
+            <label>
+              Price up to (₹)
+              <input type="number" min={1} value={form.priceTo} onChange={set('priceTo')} />
+            </label>
+            <label>
+              Price unit
+              <select value={form.priceUnit} onChange={set('priceUnit')}>
+                <option value="per_event">Per event</option>
+                <option value="per_plate">Per plate</option>
+                <option value="per_night">Per night</option>
+                <option value="per_hour">Per hour</option>
+              </select>
+            </label>
+          </>
+        )}
+      </div>
+      <PhotoUploader purpose="listing" value={images} onChange={setImages} max={8} label="Listing photos" />
+      <button type="submit" className="btn-primary" style={{ marginTop: '0.75rem' }}>
+        Submit for review
+      </button>
+    </form>
+  );
+}
+
+function Listings({ categories }) {
+  const [error, setError] = useState(null);
+  const load = useCallback(() => apiList('/vendor/listings', { query: { limit: 100 } }), []);
+  const listings = useResource(load, { items: [], meta: {} });
+
+  const setStatus = async (listing, status) => {
+    setError(null);
+    try {
+      await api.patch(`/vendor/listings/${listing.id}`, { status });
+      listings.reload();
+    } catch (err) {
+      setError(err);
+    }
+  };
+
+  return (
+    <div className="stack">
+      <ListingForm categories={categories} onCreated={listings.reload} />
+      <ErrorBanner error={listings.error || error} />
+      {listings.loading ? (
+        <Loading />
+      ) : listings.data.items.length === 0 ? (
+        <Empty title="No listings yet">Add your first item above.</Empty>
+      ) : (
+        <div className="vendor-listings">
+          {listings.data.items.map((l) => (
+            <div key={l.id} className="list-row">
+              <img src={imageOf(l)} alt={l.title} className="row-thumb" />
+              <span style={{ flex: 1 }}>
+                <strong>{l.title}</strong>
+                <br />
+                <small className="muted">
+                  {l.type === 'rental'
+                    ? `${rupees(l.pricePerDay)}/day • ${l.quantity} units`
+                    : `${rupees(l.priceFrom)} – ${rupees(l.priceTo)}`}
+                </small>
+              </span>
+              <StatusPill status={l.status} />
+              {l.status === 'active' && (
+                <button type="button" className="btn-outline small" onClick={() => setStatus(l, 'paused')}>
+                  <Pause size={12} /> Pause
+                </button>
+              )}
+              {l.status === 'paused' && (
+                <button type="button" className="btn-outline small" onClick={() => setStatus(l, 'active')}>
+                  <Play size={12} /> Resume
+                </button>
               )}
             </div>
           ))}
         </div>
       )}
+    </div>
+  );
+}
 
-      {activeTab === 'earnings' && (
+function Calendar() {
+  const loadListings = useCallback(() => apiList('/vendor/listings', { query: { limit: 100 } }), []);
+  const listings = useResource(loadListings, { items: [], meta: {} });
+  const rentals = listings.data.items.filter((l) => l.type === 'rental');
+  const [picked, setPicked] = useState('');
+  const listingId = picked || rentals[0]?.id || '';
+
+  if (listings.loading) return <Loading />;
+  if (rentals.length === 0)
+    return <Empty title="No rental listings">Add a rental listing to manage its calendar.</Empty>;
+
+  return (
+    <div className="panel-box stack" style={{ marginBottom: 0 }}>
+      <select
+        className="full-select"
+        value={listingId}
+        onChange={(e) => setPicked(e.target.value)}
+        aria-label="Listing"
+      >
+        {rentals.map((l) => (
+          <option key={l.id} value={l.id}>
+            {l.title}
+          </option>
+        ))}
+      </select>
+      <ListingCalendar key={listingId} listingId={listingId} />
+    </div>
+  );
+}
+
+function ListingCalendar({ listingId }) {
+  const [selected, setSelected] = useState([]);
+  const [error, setError] = useState(null);
+  const [message, setMessage] = useState('');
+  const [range] = useState(() => ({
+    startDate: daysFromToday(0),
+    endDate: daysFromToday(27),
+  }));
+  const loadDays = useCallback(() => api.get(`/vendor/listings/${listingId}/availability`, range), [listingId, range]);
+  const calendar = useResource(loadDays);
+
+  const block = async () => {
+    setError(null);
+    try {
+      await api.post(`/vendor/listings/${listingId}/blocks`, {
+        dates: selected,
+        reason: 'Blocked by vendor',
+      });
+      setMessage(`${selected.length} day${selected.length === 1 ? '' : 's'} blocked.`);
+      setSelected([]);
+      calendar.reload();
+    } catch (err) {
+      setError(err);
+    }
+  };
+
+  return (
+    <div className="stack">
+      <SuccessBanner message={message} />
+      <ErrorBanner error={error || calendar.error} />
+      {calendar.loading || !calendar.data ? (
+        <Loading />
+      ) : (
+        <div className="calendar-grid">
+          {calendar.data.days.map((d) => {
+            const isSelected = selected.includes(d.date);
+            return (
+              <button
+                key={d.date}
+                type="button"
+                className={`calendar-day ${d.free === 0 ? 'full' : ''} ${isSelected ? 'selected' : ''}`}
+                onClick={() => setSelected(isSelected ? selected.filter((s) => s !== d.date) : [...selected, d.date])}
+              >
+                <strong>{shortDate(d.date)}</strong>
+                <small>{d.free} free</small>
+                {d.booked > 0 && <small>{d.booked} booked</small>}
+                {d.blocked > 0 && <small>{d.blocked} blocked</small>}
+              </button>
+            );
+          })}
+        </div>
+      )}
+      <button type="button" className="btn-dark" disabled={selected.length === 0} onClick={block}>
+        Block {selected.length || ''} selected day
+        {selected.length === 1 ? '' : 's'} (maintenance or offline booking)
+      </button>
+    </div>
+  );
+}
+
+function QuoteRequest({ requirement, onDone, onChat, setError, setMessage }) {
+  const [amount, setAmount] = useState('');
+  const [note, setNote] = useState('');
+  const quote = requirement.myQuote;
+  const last = quote?.rounds?.[quote.rounds.length - 1];
+  const myTurn = quote && ['sent', 'countered'].includes(quote.status) && last?.by === 'customer';
+
+  const send = async (e) => {
+    e.preventDefault();
+    setError(null);
+    try {
+      if (quote)
+        await api.post(`/quotes/${quote._id || quote.id}/counter`, {
+          amount: toPaise(amount),
+          message: note || undefined,
+        });
+      else
+        await api.post(`/requirements/${requirement.id}/quotes`, {
+          amount: toPaise(amount),
+          message: note || undefined,
+        });
+      setMessage(quote ? 'Counter-offer sent.' : 'Quote sent to the customer.');
+      setAmount('');
+      setNote('');
+      onDone();
+    } catch (err) {
+      setError(err);
+    }
+  };
+
+  return (
+    <div className="panel-box" style={{ marginBottom: 0 }}>
+      <div className="booking-head">
         <div>
-          <div className="stats-grid">
-            <div className="panel-box" style={{ marginBottom: 0 }}>
-              <p style={{ fontSize: '0.75rem', color: '#64748b', fontWeight: '700' }}>GROSS RENTAL VOLUME</p>
-              <p style={{ fontSize: '1.65rem', fontWeight: '800' }}>₹28,500</p>
-            </div>
-            <div className="panel-box" style={{ marginBottom: 0 }}>
-              <p style={{ fontSize: '0.75rem', color: '#64748b', fontWeight: '700' }}>PLATFORM COMMISSION (12%)</p>
-              <p style={{ fontSize: '1.65rem', fontWeight: '800', color: '#dc2626' }}>-₹3,420</p>
-            </div>
-            <div className="panel-box" style={{ marginBottom: 0 }}>
-              <p style={{ fontSize: '0.75rem', color: '#64748b', fontWeight: '700' }}>NET SETTLED PAYOUTS</p>
-              <p style={{ fontSize: '1.65rem', fontWeight: '800', color: '#16a34a' }}>₹25,080</p>
-            </div>
-          </div>
-          <div className="panel-box">
-            <h3 style={{ fontSize: '1rem', fontWeight: '800', marginBottom: '0.75rem' }}>Razorpay Route Payout Ledger</h3>
-            <table className="data-table">
-              <thead>
-                <tr>
-                  <th>Booking</th>
-                  <th>Gross Rent</th>
-                  <th>Commission</th>
-                  <th>Net Payout</th>
-                  <th>Status</th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr>
-                  <td><strong>UR-2026-000118</strong></td>
-                  <td>₹12,000</td>
-                  <td>₹1,440</td>
-                  <td><strong>₹10,560</strong></td>
-                  <td style={{ color: '#16a34a', fontWeight: '700' }}>Released to UPI</td>
-                </tr>
-                <tr>
-                  <td><strong>UR-2026-000123</strong></td>
-                  <td>₹4,000</td>
-                  <td>₹480</td>
-                  <td><strong>₹3,520</strong></td>
-                  <td style={{ color: '#d97706', fontWeight: '700' }}>In Escrow (48h post-return)</td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
+          <span className="accent small">
+            {shortDate(requirement.eventDate)} • {requirement.guests ?? '?'} guests • {requirement.distanceKm} km away
+          </span>
+          <h3>{requirement.eventType}</h3>
+          <p className="muted">{requirement.details}</p>
+          {requirement.budgetMax > 0 && (
+            <p className="small">
+              Budget {rupees(requirement.budgetMin)} – {rupees(requirement.budgetMax)}
+            </p>
+          )}
         </div>
+        {quote && <StatusPill status={quote.status} />}
+      </div>
+      {quote && (
+        <ul className="rounds">
+          {quote.rounds.map((r, i) => (
+            <li key={`${r.at}-${i}`}>
+              <strong>{r.by === 'vendor' ? 'You' : 'Customer'}:</strong> {rupees(r.amount)}{' '}
+              {r.message ? `— ${r.message}` : ''}
+            </li>
+          ))}
+        </ul>
       )}
+      {(!quote || myTurn) && (
+        <form onSubmit={send} className="inline-form">
+          <input
+            type="number"
+            min={1}
+            required
+            placeholder="Your price ₹"
+            value={amount}
+            onChange={(e) => setAmount(e.target.value)}
+          />
+          <input placeholder="What is included" value={note} onChange={(e) => setNote(e.target.value)} />
+          <button type="submit" className="btn-primary">
+            <IndianRupee size={13} /> {quote ? 'Counter' : 'Send quote'}
+          </button>
+        </form>
+      )}
+      {quote && (
+        <button type="button" className="btn-outline" onClick={() => onChat(quote)}>
+          <MessageCircle size={14} /> Chat with customer
+        </button>
+      )}
+    </div>
+  );
+}
 
-      {handoverModal && (
-        <div style={{ position: 'fixed', inset: 0, background: 'rgba(15,23,42,0.6)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '1rem', zIndex: 100 }}>
-          <div className="panel-box" style={{ maxWidth: '440px', width: '100%', margin: 0 }}>
-            <form onSubmit={submitHandover} style={{ display: 'flex', flexDirection: 'column', gap: '0.85rem', fontSize: '0.85rem' }}>
-              <h3 style={{ fontSize: '1.1rem', fontWeight: '800' }}>
-                {handoverModal.stage === 'deliver' ? 'Upload Delivery Check-in Photos' : 'Upload Return Check-out Photos'}
-              </h3>
-              <p style={{ fontSize: '0.78rem', color: '#64748b' }}>
-                Policy requires at least 3 clear photos of the items at handover.
-              </p>
-              <input type="file" multiple accept="image/*" required onChange={(e) => setPhotoCount(e.target.files.length || 3)} />
+function Quotes({ onChat }) {
+  const [error, setError] = useState(null);
+  const [message, setMessage] = useState('');
+  const load = useCallback(() => apiList('/requirements', { query: { limit: 50 } }), []);
+  const requests = useResource(load, { items: [], meta: {} });
+  const { reload } = requests;
+  const onUpdate = useCallback(() => reload(), [reload]);
+  useSocketEvent('quote:updated', onUpdate);
 
-              {handoverModal.stage === 'return' && (
-                <>
-                  <label style={{ fontWeight: '700' }}>Item Return Condition</label>
-                  <select value={returnCondition} onChange={(e) => setReturnCondition(e.target.value)} style={{ padding: '0.5rem', borderRadius: '0.4rem', border: '1px solid #cbd5e1' }}>
-                    <option value="good">Good Condition (Release Customer Deposit)</option>
-                    <option value="damaged">Damaged / Missing Items (Open Claim)</option>
-                  </select>
-                  {returnCondition === 'damaged' && (
-                    <input
-                      required
-                      type="number"
-                      placeholder="Claimed Damage Amount (₹)"
-                      value={damageClaim}
-                      onChange={(e) => setDamageClaim(e.target.value)}
-                      style={{ padding: '0.5rem', borderRadius: '0.4rem', border: '1px solid #cbd5e1' }}
-                    />
-                  )}
-                </>
-              )}
+  if (requests.loading) return <Loading label="Loading nearby requirements..." />;
+  return (
+    <div className="stack">
+      <SuccessBanner message={message} />
+      <ErrorBanner error={requests.error || error} />
+      {requests.data.items.length === 0 && (
+        <Empty title="No open requirements nearby">
+          Customers' event requirements in your service area show up here.
+        </Empty>
+      )}
+      {requests.data.items.map((r) => (
+        <QuoteRequest
+          key={r.id}
+          requirement={r}
+          onDone={reload}
+          onChat={onChat}
+          setError={setError}
+          setMessage={setMessage}
+        />
+      ))}
+    </div>
+  );
+}
 
-              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.5rem', marginTop: '0.5rem' }}>
-                <button type="button" onClick={() => setHandoverModal(null)} style={{ padding: '0.5rem 1rem', borderRadius: '0.4rem', border: '1px solid #cbd5e1', background: '#fff' }}>Cancel</button>
-                <button type="submit" className="btn-primary">Confirm Handover ({photoCount} Photos)</button>
-              </div>
-            </form>
+export default function VendorDashboardPage() {
+  const [tab, setTab] = useState('overview');
+  const [chat, setChat] = useState(null);
+  const loadVendor = useCallback(() => api.get('/vendors/me'), []);
+  const vendor = useResource(loadVendor);
+  const loadCategories = useCallback(() => api.get('/categories'), []);
+  const categories = useResource(loadCategories, []);
+
+  if (vendor.loading) return <Loading label="Loading your vendor account..." />;
+  if (vendor.error) {
+    return (
+      <div className="panel-box">
+        <ErrorBanner error={vendor.error} />
+        <Link to="/vendor/onboarding" className="btn-primary">
+          Go to vendor onboarding
+        </Link>
+      </div>
+    );
+  }
+
+  const v = vendor.data;
+  const openChat = (thing) =>
+    setChat({
+      id: thing._id || thing.id,
+      title: thing.bookingNo ? `Chat about ${thing.bookingNo}` : 'Chat with customer',
+    });
+
+  return (
+    <div className="stack">
+      <div className="panel-box" style={{ marginBottom: 0 }}>
+        <div className="booking-head">
+          <div>
+            <h1 className="panel-title big" style={{ marginBottom: 0 }}>
+              {v.businessName}
+            </h1>
+            <p className="muted">
+              {v.ratingAvg ? `${v.ratingAvg}★ (${v.ratingCount} reviews)` : 'No reviews yet'} • Service radius{' '}
+              {v.serviceRadiusKm} km
+            </p>
           </div>
+          <StatusPill status={v.status} />
         </div>
-      )}
+        <div className="segmented" role="tablist">
+          {TABS.map(({ id, label, icon: Icon }) => (
+            <button
+              key={id}
+              type="button"
+              role="tab"
+              aria-selected={tab === id}
+              className={tab === id ? 'active' : ''}
+              onClick={() => setTab(id)}
+            >
+              <Icon size={14} /> {label}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {tab === 'overview' && <Overview />}
+      {tab === 'orders' && <Orders onChat={openChat} />}
+      {tab === 'listings' && <Listings categories={categories.data} />}
+      {tab === 'calendar' && <Calendar />}
+      {tab === 'quotes' && <Quotes onChat={openChat} />}
+
+      {chat && <ChatPanel threadId={chat.id} title={chat.title} onClose={() => setChat(null)} />}
     </div>
   );
 }
