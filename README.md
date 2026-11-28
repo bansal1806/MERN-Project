@@ -60,20 +60,24 @@ Coupons in the seed data: `XMAS10` and `WELCOME200`.
 | # | Feature | Why Utsav Rent needs it | How it is built | How to see it |
 |---|---|---|---|---|
 | 1 | **Razorpay payments** | Holding the payment and deposit until delivery is the main trust promise | Checkout creates one Razorpay order per cart. `POST /payments/verify` checks the HMAC-SHA256 signature. `POST /payments/webhook` checks the webhook signature on the raw body and stores each event ID, so a repeated event never pays twice. Refunds go through the Refunds API on cancellation, rejection, deposit return and dispute decisions. Every money movement is recorded in `payments`. | Pay with a test card, and the booking moves to `pending_vendor`. A tampered signature returns 400. The webhook log is at `GET /admin/webhooks`. |
-| 2 | **Socket.IO real-time** | Vendors must answer within 6 hours, customers follow their order timeline, and quotes are negotiated in chat | Socket.IO runs on the same server and logs in with the access-token cookie. Rooms are `user:<id>`, `thread:<bookingOrQuoteId>` and `admins`. Events: `booking:status`, `notification:new`, `quote:new`, `quote:updated`, `message:new`. | Open two browsers. When the vendor accepts, the customer's timeline updates without a refresh, and chat messages appear live. |
+| 2 | **Socket.IO real-time** | Vendors must answer within 6 hours, customers follow their order timeline, and quotes are negotiated in chat | Socket.IO runs on the same server and signs in with the access-token cookie or a 60-second ticket from `GET /auth/socket-ticket`, and it only accepts connections from the app's own origins. Rooms are `user:<id>`, `thread:<bookingOrQuoteId>` and `admins`. Events: `booking:status`, `notification:new`, `quote:new`, `quote:updated`, `message:new`. | Open two browsers. When the vendor accepts, the customer's timeline updates without a refresh, and chat messages appear live. |
 | 3 | **Multer + Cloudinary uploads** | Listing and handover photos are the evidence in damage disputes, and vendors upload KYC documents | Multer keeps files in memory (never on disk), allows up to 8 files of 5 MB, and checks the real file type from its first bytes. Files are streamed to Cloudinary. KYC files are private, and admins open them through 5-minute signed links. | Upload a photo and it appears. An 8 MB file or a renamed `.exe` is rejected with a clear message. |
-| 4 | **Rate limiting** | Login and the API are targets for password guessing and spam | 5 failed logins per 15 minutes per IP; the API allows 100 requests per minute. Over the limit, it returns 429 with `Retry-After`. | Six wrong passwords in a row give "Too many login attempts, try again in 15 minutes". |
+| 4 | **Rate limiting** | Login and the API are targets for password guessing and spam | 5 failed logins per 15 minutes per IP; the API allows 100 requests per minute (`API_RATE_LIMIT`), counted per visitor IP behind the Vercel and Render proxies (`TRUST_PROXY_HOPS`). Over the limit, it returns 429 with `Retry-After`. | Six wrong passwords in a row give "Too many login attempts, try again in 15 minutes". |
 | 5 | **node-cron jobs** | Bookings run on timers | Each job is safe to run twice and every run is logged. Timeouts come from env, so the demo can use 2 minutes. The jobs: expire unpaid checkouts, auto-cancel and refund unanswered requests, default the return condition to good after 24 h, auto-accept damage claims after 48 h, refund deposits and queue payouts, complete service bookings, send delivery and pickup reminders, expire quotes and featured listings. | Set `VENDOR_REPLY_TIMEOUT_MIN=2`: an unanswered booking cancels and refunds on screen. |
 
 Stretch features:
 - Swagger docs at `/api-docs`, generated from the routes and their Zod schemas.
-- Jest tests at **90% line coverage**.
+- Jest tests at **90% line coverage**, Vitest component tests, and Playwright end-to-end tests in a real browser.
+- A k6 load test for search and checkout at 5x peak (`server/load/search-and-checkout.k6.js`).
 - GitHub Actions CI.
+- Search with event venue, distance, price and rating filters, and a Leaflet/OpenStreetMap results map.
 - Redis cache: catalogue responses carry an `X-Cache` HIT/MISS header and are cleared when a listing changes.
 - Admin chart data: `GET /admin/reports/timeseries` and `GET /admin/reports/top-categories`.
 - Email confirmations.
 
 ## Architecture
+
+![Architecture diagram](docs/architecture.png)
 
 ```mermaid
 flowchart LR
@@ -107,6 +111,8 @@ flowchart LR
 
 ## Database (main collections)
 
+![ER diagram](docs/er-diagram.png)
+
 ```mermaid
 erDiagram
   USERS ||--o| VENDORS : "runs"
@@ -132,6 +138,8 @@ Other collections: `carts`, `availability_blocks`, `coupons`, `settings`, `audit
 Money is stored in paise (₹1 = 100). Bookings snapshot titles and prices, so later edits to a listing don't change past orders.
 
 ## Booking lifecycle
+
+![Booking state machine](docs/booking-lifecycle.png)
 
 ```mermaid
 stateDiagram-v2
@@ -196,7 +204,19 @@ The API runs on `http://localhost:5000`, the app on `http://localhost:5173`, and
 | `npm run dev` | Start Vite on http://localhost:5173 |
 | `npm run build` | Production build into `dist/` |
 | `npm test` | Run the Vitest and Testing Library tests |
+| `npm run e2e` | Run the Playwright end-to-end tests (starts its own API and client) |
 | `npm run lint` / `npm run format` | ESLint / Prettier |
+
+## Testing
+
+| Level | Tool | What it covers | Run it |
+|---|---|---|---|
+| API and integration | Jest, Supertest, mongodb-memory-server | Every route: auth, roles, validation, money maths, state changes, webhooks, sockets (123 tests, about 90% line coverage) | `cd server && npm test` |
+| Components | Vitest, React Testing Library | Login and register form, cart and checkout summary, booking timeline and actions, listing editor, money and API helpers | `cd client && npm test` |
+| End to end | Playwright (Chromium) | Search, cart and pay, vendor accept, delivery and return photos, damage claim, dispute with evidence, admin decision and review; vendor sign-up, KYC review and approval, listing create, edit and approval; every admin tab; role checks | `cd client && npx playwright install chromium && npm run e2e` |
+| Load | k6 | Search and cart pricing ramping to 5x peak, with p95 targets of 1.5 s for search and 2 s for cart | `cd server && npm run e2e:server`, then `k6 run load/search-and-checkout.k6.js` |
+
+`npm run e2e:server` starts the API on port 5055 with a throwaway in-memory database, the demo seed, the fake payment gateway and local file storage, so end-to-end and load tests never touch Atlas, Razorpay or Cloudinary. Set `E2E_API_RATE_LIMIT=100000` for load runs so the per-IP limit does not cap the test.
 
 ## Contributing
 
@@ -208,7 +228,7 @@ Work happens on feature branches and is merged into `main` through reviewed pull
 2. **Render:** create a Blueprint from `render.yaml`, then fill in the env values it asks for. Keep `TRUST_PROXY_HOPS=2`, because requests pass through both Vercel and Render's proxy, and the rate limiter needs the visitor's real IP. Set `CLIENT_URL` to the Vercel URL (`https://mern-project-vert-eta.vercel.app`). To also allow Vercel preview deployments, list several origins separated by commas, for example `https://utsav-rent.vercel.app,https://utsav-rent-git-main-<team>.vercel.app`.
 3. **Vercel:** import the repo, set **Root Directory** to `client` (framework: Vite), and set `VITE_API_URL` to `/api/v1`, `VITE_SOCKET_URL` to `https://mern-project-1-yc1x.onrender.com` and `VITE_RAZORPAY_KEY_ID` to the test key ID. `client/vercel.json` forwards `/api/*` to the Render API, so the login cookies belong to the Vercel domain and also work in Safari and in browsers that block third-party cookies. Every other route goes to `index.html`. Socket.IO connects straight to Render and signs in with a short-lived ticket from `GET /auth/socket-ticket`. There is no root `vercel.json`, because the API runs on Render, where Socket.IO and the cron jobs can stay running.
 4. **Razorpay:** in Test Mode, add a webhook to `https://mern-project-1-yc1x.onrender.com/api/v1/payments/webhook` for `payment.captured`, `payment.failed` and `refund.processed`, and put its secret in `RAZORPAY_WEBHOOK_SECRET`.
-5. Run the seed once against the production database, then open `/health` five minutes before the demo, because the free Render tier sleeps.
+5. Run the seed once against the production database. Use the exact `MONGODB_URI` from Render, including the database name after `.mongodb.net/` (`/utsav-rent`); without a name MongoDB uses `test`. Then then open `/health` five minutes before the demo, because the free Render tier sleeps.
 
 ## API overview
 
