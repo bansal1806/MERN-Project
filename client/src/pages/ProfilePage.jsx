@@ -7,6 +7,7 @@ import { api } from '../services/api';
 import { rupees } from '../utils/format';
 import { ErrorBanner, Loading, SuccessBanner } from '../components/Feedback';
 import AddressSearch from '../components/AddressSearch';
+import PhotoUploader from '../components/PhotoUploader';
 
 const ORG_TYPES = ['college', 'society', 'company', 'planner'];
 
@@ -15,6 +16,7 @@ function ProfileForm({ me, onSaved }) {
     name: me.name || '',
     phone: me.phone || '',
   });
+  const [avatar, setAvatar] = useState(me.avatarUrl ? [{ url: me.avatarUrl }] : []);
   const [error, setError] = useState(null);
   const [done, setDone] = useState('');
 
@@ -25,6 +27,7 @@ function ProfileForm({ me, onSaved }) {
       await api.patch('/users/me', {
         name: form.name,
         ...(form.phone ? { phone: form.phone } : {}),
+        ...(avatar[0]?.url ? { avatarUrl: avatar[0].url } : {}),
       });
       setDone('Profile updated');
       onSaved();
@@ -40,7 +43,14 @@ function ProfileForm({ me, onSaved }) {
       </h1>
       <ErrorBanner error={error} />
       <SuccessBanner message={done} />
-      <div className="form-grid">
+      <PhotoUploader
+        purpose="avatar"
+        value={avatar}
+        onChange={(files) => setAvatar(files.slice(-1))}
+        max={1}
+        label="Profile photo"
+      />
+      <div className="form-grid" style={{ marginTop: '0.75rem' }}>
         <label>
           Full name
           <input required value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />

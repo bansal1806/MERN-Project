@@ -1,6 +1,7 @@
 import { useCallback, useState } from 'react';
 import { useLocation } from 'react-router-dom';
 import {
+  Scale,
   CheckCircle,
   AlertTriangle,
   Star,
@@ -20,6 +21,8 @@ import { dateRange, itemsTitle, rupees, statusLabel } from '../utils/format';
 import { BOOKING_STEPS, DISPUTE_REASONS, SERVICE_STEPS } from '../utils/constants';
 import { Empty, ErrorBanner, Loading, StatusPill, SuccessBanner } from '../components/Feedback';
 import ChatPanel from '../components/ChatPanel';
+import DisputePanel from '../components/DisputePanel';
+import PhotoUploader from '../components/PhotoUploader';
 
 function Timeline({ booking }) {
   const steps = booking.source === 'quote' ? SERVICE_STEPS : BOOKING_STEPS;
@@ -69,6 +72,13 @@ export default function BookingsPage() {
   const [message, setMessage] = useState(location.state?.message || '');
   const [reviewed, setReviewed] = useState({});
   const [now] = useState(() => Date.now());
+  const [evidence, setEvidence] = useState([]);
+  const [disputeOf, setDisputeOf] = useState(null);
+  const evidenceUrls = evidence.map((f) => f.url).filter(Boolean);
+  const openModal = (next) => {
+    setEvidence([]);
+    setModal(next);
+  };
 
   const load = useCallback(() => apiList('/bookings', { query: { limit: 50 } }), []);
   const bookings = useResource(load, { items: [], meta: {} });
@@ -130,6 +140,7 @@ export default function BookingsPage() {
                 bookingId: b.id,
                 reason: form.reason,
                 message: form.message,
+                evidence: evidenceUrls,
               }),
             'Dispute raised. Our team will review it within 72 hours.',
           )
@@ -138,6 +149,7 @@ export default function BookingsPage() {
               () =>
                 api.post(`/bookings/${b.id}/claim/dispute`, {
                   message: form.message,
+                  evidence: evidenceUrls,
                 }),
               'Claim disputed. An admin will decide using the photos.',
             )
@@ -253,7 +265,11 @@ export default function BookingsPage() {
                   >
                     Accept claim
                   </button>
-                  <button type="button" className="btn-outline" onClick={() => setModal({ type: 'claim', booking: b })}>
+                  <button
+                    type="button"
+                    className="btn-outline"
+                    onClick={() => openModal({ type: 'claim', booking: b })}
+                  >
                     Dispute claim
                   </button>
                 </>
@@ -273,14 +289,14 @@ export default function BookingsPage() {
                       reason: canNoShow ? 'no_show' : 'missing_item',
                       message: '',
                     });
-                    setModal({ type: 'dispute', booking: b });
+                    openModal({ type: 'dispute', booking: b });
                   }}
                 >
                   <AlertTriangle size={14} color="#d97706" /> Report a problem
                 </button>
               )}
               {st === 'completed' && !reviewed[b.id] && (
-                <button type="button" className="btn-dark" onClick={() => setModal({ type: 'review', booking: b })}>
+                <button type="button" className="btn-dark" onClick={() => openModal({ type: 'review', booking: b })}>
                   <Star size={14} /> Write review
                 </button>
               )}
@@ -296,6 +312,15 @@ export default function BookingsPage() {
                   onClick={() => setChat({ id: b.id, title: `Chat about ${b.bookingNo}` })}
                 >
                   <MessageCircle size={14} /> Chat with vendor
+                </button>
+              )}
+              {(st === 'disputed' || b.damageClaim?.status === 'disputed') && (
+                <button
+                  type="button"
+                  className="btn-outline"
+                  onClick={() => setDisputeOf({ id: b.id, title: `Dispute for ${b.bookingNo}` })}
+                >
+                  <Scale size={14} /> View dispute
                 </button>
               )}
             </div>
@@ -356,6 +381,9 @@ export default function BookingsPage() {
                 />
               </>
             )}
+            {modal.type !== 'review' && (
+              <PhotoUploader purpose="dispute" value={evidence} onChange={setEvidence} max={10} label="Add photos" />
+            )}
             <div className="modal-actions">
               <button type="button" className="btn-outline" onClick={() => setModal(null)}>
                 Cancel
@@ -368,6 +396,9 @@ export default function BookingsPage() {
         </div>
       )}
 
+      {disputeOf && (
+        <DisputePanel bookingId={disputeOf.id} title={disputeOf.title} onClose={() => setDisputeOf(null)} />
+      )}
       {chat && <ChatPanel threadId={chat.id} title={chat.title} onClose={() => setChat(null)} />}
     </div>
   );
