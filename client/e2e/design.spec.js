@@ -2,7 +2,7 @@ import AxeBuilder from '@axe-core/playwright';
 import { test, expect } from '@playwright/test';
 import { login } from './helpers';
 
-const WIDTHS = [375, 768, 1280];
+const WIDTHS = [320, 375, 768, 1280];
 const MAIN_BUTTONS = '.btn-primary, .btn-dark, .btn-outline, .btn-danger, .btn-danger-soft';
 
 const VISITS = [
@@ -59,7 +59,7 @@ for (const visit of VISITS) {
           if (short.length) problems.push(`${path} has short buttons on phones: ${[...new Set(short)].join(', ')}`);
         }
 
-        if (width !== 768) {
+        if (width === 375 || width === 1280) {
           const { violations } = await new AxeBuilder({ page })
             .withTags(['wcag2a', 'wcag2aa', 'wcag21aa'])
             .exclude('.leaflet-container')

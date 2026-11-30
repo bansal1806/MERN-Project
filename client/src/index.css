@@ -132,6 +132,17 @@
     flex-shrink: 0;
   }
 
+  input,
+  select,
+  textarea {
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  input:is([type='checkbox'], [type='radio']) {
+    flex-shrink: 0;
+  }
+
   ::placeholder {
     color: var(--color-ink-muted);
     opacity: 1;
@@ -1553,7 +1564,7 @@
   @media (max-width: 860px) {
     .two-column,
     .detail-grid {
-      grid-template-columns: 1fr;
+      grid-template-columns: minmax(0, 1fr);
     }
 
     .form-grid-3 {
@@ -1580,7 +1591,7 @@
   @media (max-width: 560px) {
     .form-grid,
     .form-grid-3 {
-      grid-template-columns: 1fr;
+      grid-template-columns: minmax(0, 1fr);
     }
 
     .calendar-grid {
@@ -1867,8 +1878,13 @@
   }
 
   @media (max-width: 560px) {
-    .list-row {
+    .list-row,
+    .cart-line {
       flex-wrap: wrap;
+    }
+
+    .cart-line-info {
+      flex: 1 1 100%;
     }
 
     .list-row > span:first-of-type {
