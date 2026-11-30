@@ -54,7 +54,7 @@ Coupons in the seed data: `XMAS10` and `WELCOME200`.
 | Email | Nodemailer when SMTP is set |
 | Maps | OpenStreetMap Nominatim geocoding (cached) |
 | Docs and tests | Swagger UI, Jest + Supertest + mongodb-memory-server, ESLint + Prettier, GitHub Actions |
-| Frontend | React + Vite |
+| Frontend | React + Vite, Tailwind CSS with shared design tokens, and self-hosted Fraunces and Inter fonts |
 
 ## Advanced features
 
@@ -213,13 +213,13 @@ The API runs on `http://localhost:5000`, the app on `http://localhost:5173`, and
 | Level | Tool | What it covers | Run it |
 |---|---|---|---|
 | API and integration | Jest, Supertest, mongodb-memory-server | Every route: auth, roles, validation, money maths, state changes, webhooks, sockets (125 tests, 92% line coverage) | `cd server && npm test` |
-| Components | Vitest, React Testing Library | Login and register form, cart and checkout summary, booking timeline and actions, listing editor, money and API helpers | `cd client && npm test` |
-| End to end | Playwright (Chromium) | Search, cart and pay, vendor accept, delivery and return photos, damage claim, dispute with evidence, admin decision and review; vendor sign-up, KYC review and approval, listing create, edit and approval; every admin tab; role checks | `cd client && npx playwright install chromium && npm run e2e` |
+| Components | Vitest, React Testing Library | Login and register form, cart and checkout summary, booking timeline and actions, listing editor, pop-ups and toasts, admin actions, money and API helpers | `cd client && npm test` |
+| End to end | Playwright (Chromium) | Search, cart and pay, vendor accept, delivery and return photos, damage claim, dispute with evidence, admin decision and review; vendor sign-up, KYC review and approval, listing create, edit and approval; every admin tab; role checks; main pages checked at 375, 768 and 1280px for sideways scrolling, with axe accessibility checks at 375 and 1280px | `cd client && npx playwright install chromium && npm run e2e` |
 | Load | k6 | Search and cart pricing ramping to 5x peak, with p95 targets of 1.5 s for search and 2 s for cart | `cd server && npm run e2e:server`, then `k6 run load/search-and-checkout.k6.js` |
 
 Last load run (k6 v2.4, local machine, 250 virtual users at peak for 2 minutes): 11,738 requests, 0 failed, search p95 12 ms, cart pricing p95 31 ms. Render's free tier is slower, so treat these as the code's ceiling, not production numbers.
 
-`npm run e2e:server` starts the API on port 5055 with a throwaway in-memory database, the demo seed, the fake payment gateway and local file storage, so end-to-end and load tests never touch Atlas, Razorpay or Cloudinary. Set `E2E_API_RATE_LIMIT=100000` for load runs so the per-IP limit does not cap the test.
+`npm run e2e:server` starts the API on port 5055 with a throwaway in-memory database, the demo seed, the fake payment gateway and local file storage, so end-to-end and load tests never touch Atlas, Razorpay or Cloudinary. If port 5173 is in use, set `E2E_CLIENT_PORT` to a free port. Set `E2E_API_RATE_LIMIT=100000` for load runs so the per-IP limit does not cap the test.
 
 ## Contributing
 
