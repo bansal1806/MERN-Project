@@ -31,3 +31,20 @@ export function photos(count, prefix = 'photo') {
 export function pdf(name) {
   return { name, mimeType: 'application/pdf', buffer: Buffer.from(`%PDF-1.4\n${name}-${Date.now()}\n%%EOF`) };
 }
+
+export async function mockGeocode(page) {
+  await page.route('**/api/v1/geocode?*', (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      headers: {
+        'Access-Control-Allow-Origin': 'http://localhost:5173',
+        'Access-Control-Allow-Credentials': 'true',
+      },
+      body: JSON.stringify({
+        success: true,
+        data: { results: [{ label: 'Malviya Nagar, Jaipur, Rajasthan, India', lat: 26.8549, lng: 75.8243 }] },
+      }),
+    }),
+  );
+}

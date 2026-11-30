@@ -167,6 +167,16 @@ body {
   border-right: 1px solid #e2e8f0;
 }
 
+.search-input-group svg {
+  flex-shrink: 0;
+}
+
+.label-icon {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+
 .search-input-group input {
   width: 100%;
   border: none;
@@ -478,7 +488,7 @@ label {
 }
 
 .login-link {
-  color: #fbbf24;
+  color: #020617;
   font-weight: 700;
   font-size: 0.85rem;
   text-decoration: none;
@@ -962,6 +972,7 @@ label {
 
 .inline-form {
   display: flex;
+  flex-direction: row;
   flex-wrap: wrap;
   align-items: center;
   gap: 0.5rem;

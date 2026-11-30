@@ -144,6 +144,12 @@ test('a damage claim can be disputed with photos and resolved by an admin', asyn
   await dispute.getByRole('button', { name: 'Split deposit' }).click();
   await expect(page.getByText('Dispute resolved and deposit split.')).toBeVisible();
 
+  await page.goto('/admin');
+  const gmv = page.locator('.stat-card', { hasText: 'GMV' });
+  await expect(gmv).toBeVisible();
+  await expect(gmv.locator('strong')).not.toHaveText('₹0');
+  await expect(page.getByText('No paid bookings in this period.')).toHaveCount(0);
+
   await logout(page);
   await login(page, 'aarav@utsavrent.in', 'customer');
   await page.goto('/bookings');
