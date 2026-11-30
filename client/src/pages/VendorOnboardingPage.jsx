@@ -4,9 +4,10 @@ import { Store, FileCheck, MapPin, Wallet, Send } from 'lucide-react';
 import { api } from '../services/api';
 import { useAuth } from '../hooks/useAuth';
 import { useResource } from '../hooks/useResource';
+import { useUi } from '../hooks/useUi';
 import { VENDOR_TYPES } from '../utils/constants';
 import { needsApplication } from '../utils/vendorStatus';
-import { ErrorBanner, Loading, StatusPill, SuccessBanner } from '../components/Feedback';
+import { ErrorBanner, Loading, StatusPill } from '../components/Feedback';
 import AddressSearch from '../components/AddressSearch';
 import PhotoUploader from '../components/PhotoUploader';
 
@@ -28,7 +29,7 @@ function ExistingApplication({ vendor }) {
   return (
     <div className="panel-box" style={{ maxWidth: '720px', margin: '0 auto' }}>
       <h1 className="panel-title big">
-        <Store size={20} color="#d97706" /> {vendor.businessName}
+        <Store size={20} color="var(--color-marigold-600)" /> {vendor.businessName}
       </h1>
       <p>
         Application status: <StatusPill status={vendor.status} />
@@ -75,7 +76,7 @@ function ApplicationForm({ vendor, onSent }) {
   });
   const [docs, setDocs] = useState({});
   const [error, setError] = useState(null);
-  const [done, setDone] = useState('');
+  const { toast } = useUi();
   const [submitting, setSubmitting] = useState(false);
 
   const set = (key) => (e) => setForm({ ...form, [key]: e.target.value });
@@ -116,7 +117,7 @@ function ApplicationForm({ vendor, onSent }) {
         },
       });
       await refreshUser();
-      setDone('Application sent. We will review your documents shortly.');
+      toast('Application sent. We will review your documents shortly.');
       onSent();
     } catch (err) {
       setError(err);
@@ -127,9 +128,9 @@ function ApplicationForm({ vendor, onSent }) {
 
   return (
     <form onSubmit={submit} className="stack" style={{ maxWidth: '820px', margin: '0 auto' }}>
-      <div className="panel-box" style={{ marginBottom: 0 }}>
+      <div className="panel-box mb-0">
         <h1 className="panel-title big">
-          <Store size={20} color="#d97706" /> Become a Utsav Rent vendor
+          <Store size={20} color="var(--color-marigold-600)" /> Become a Utsav Rent vendor
         </h1>
         <p className="muted">
           List your decor, tents, sound, catering or event services for customers across Jaipur. KYC is checked before
@@ -144,9 +145,8 @@ function ApplicationForm({ vendor, onSent }) {
       </div>
 
       <ErrorBanner error={error} />
-      <SuccessBanner message={done} />
 
-      <div className="panel-box" style={{ marginBottom: 0 }}>
+      <div className="panel-box mb-0">
         <h2 className="panel-title">Business details</h2>
         <div className="form-grid">
           <label className="span-2">
@@ -186,9 +186,9 @@ function ApplicationForm({ vendor, onSent }) {
         </div>
       </div>
 
-      <div className="panel-box" style={{ marginBottom: 0 }}>
+      <div className="panel-box mb-0">
         <h2 className="panel-title">
-          <MapPin size={17} color="#d97706" /> Shop location and service area
+          <MapPin size={17} color="var(--color-marigold-600)" /> Shop location and service area
         </h2>
         <AddressSearch
           onPick={(r) =>
@@ -212,9 +212,9 @@ function ApplicationForm({ vendor, onSent }) {
         {form.location && <small className="good">Location set</small>}
       </div>
 
-      <div className="panel-box" style={{ marginBottom: 0 }}>
+      <div className="panel-box mb-0">
         <h2 className="panel-title">
-          <FileCheck size={17} color="#d97706" /> KYC documents (private, only our team can see them)
+          <FileCheck size={17} color="var(--color-marigold-600)" /> KYC documents (private, only our team can see them)
         </h2>
         <div className="form-grid">
           <label>
@@ -253,9 +253,9 @@ function ApplicationForm({ vendor, onSent }) {
         </div>
       </div>
 
-      <div className="panel-box" style={{ marginBottom: 0 }}>
+      <div className="panel-box mb-0">
         <h2 className="panel-title">
-          <Wallet size={17} color="#d97706" /> Payout details
+          <Wallet size={17} color="var(--color-marigold-600)" /> Payout details
         </h2>
         <div className="form-grid">
           <label>

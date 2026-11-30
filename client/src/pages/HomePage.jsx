@@ -8,6 +8,7 @@ import { api, apiList } from '../services/api';
 import { imageOf, rupees, toPaise } from '../utils/format';
 import { JAIPUR_CENTER } from '../utils/constants';
 import { Empty, ErrorBanner, Loading } from '../components/Feedback';
+import { ListingGridSkeleton } from '../components/ui/Skeleton';
 import AddressSearch from '../components/AddressSearch';
 
 const ResultsMap = lazy(() => import('../components/ResultsMap'));
@@ -117,7 +118,7 @@ export default function HomePage() {
 
         <div className="search-box">
           <div className="search-input-group">
-            <Search size={18} color="#94a3b8" />
+            <Search size={18} color="var(--color-ink-muted)" />
             <input
               type="search"
               aria-label="Search listings"
@@ -127,7 +128,7 @@ export default function HomePage() {
             />
           </div>
           <div className="search-input-group">
-            <Calendar size={18} color="#94a3b8" />
+            <Calendar size={18} color="var(--color-ink-muted)" />
             <input
               type="date"
               aria-label="Event start date"
@@ -261,7 +262,7 @@ export default function HomePage() {
               <span style={{ fontSize: '1.5rem' }}>{cat.icon || '🎉'}</span>
               <div>
                 <p style={{ fontWeight: '600', fontSize: '0.875rem' }}>{cat.name}</p>
-                <p style={{ fontSize: '0.75rem', color: '#64748b' }}>
+                <p style={{ fontSize: '0.75rem', color: 'var(--color-ink-muted)' }}>
                   {cat.listingCount} {cat.listingCount === 1 ? 'listing' : 'listings'}
                 </p>
               </div>
@@ -304,7 +305,7 @@ export default function HomePage() {
 
         <ErrorBanner error={listings.error} onRetry={listings.reload} />
         {listings.loading ? (
-          <Loading label="Loading the Jaipur catalogue..." />
+          <ListingGridSkeleton label="Loading the Jaipur catalogue..." />
         ) : listings.data.items.length === 0 ? (
           <Empty title="No decor found nearby">
             Try another search, a bigger distance, other dates or fewer filters.
@@ -346,7 +347,8 @@ export default function HomePage() {
                       <span className="muted">
                         {item.rating > 0 && (
                           <>
-                            <Star size={11} fill="#f59e0b" color="#f59e0b" /> {item.rating} ·{' '}
+                            <Star size={11} fill="var(--color-marigold-500)" color="var(--color-marigold-500)" />{' '}
+                            {item.rating} ·{' '}
                           </>
                         )}
                         {item.distanceKm != null && `${item.distanceKm} km`}

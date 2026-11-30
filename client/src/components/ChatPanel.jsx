@@ -6,6 +6,7 @@ import { useAuth } from '../hooks/useAuth';
 import { useResource } from '../hooks/useResource';
 import { useSocketEvent } from '../hooks/useSocketEvent';
 import { ErrorBanner } from './Feedback';
+import Modal from './ui/Modal';
 
 export default function ChatPanel({ threadId, title, onClose }) {
   const { user } = useAuth();
@@ -49,32 +50,36 @@ export default function ChatPanel({ threadId, title, onClose }) {
   };
 
   return (
-    <div className="modal-backdrop">
-      <div className="panel-box chat-panel">
-        <div className="chat-header">
-          <h3>{title}</h3>
-          <button type="button" onClick={onClose} className="icon-button" aria-label="Close chat">
-            <X size={18} />
-          </button>
-        </div>
-        <ErrorBanner error={error || sendError} />
-        <div className="chat-messages">
-          {messages.length === 0 && <p className="muted">No messages yet. Say hello!</p>}
-          {messages.map((m) => (
-            <div key={m.id} className={`chat-bubble ${m.senderId === user?.id ? 'mine' : ''}`}>
-              <span>{m.body}</span>
-              {m.masked && <small>Contact details are hidden until the booking is confirmed.</small>}
-            </div>
-          ))}
-          <div ref={bottomRef} />
-        </div>
-        <form onSubmit={send} className="chat-form">
-          <input value={text} onChange={(e) => setText(e.target.value)} placeholder="Type a message" maxLength={2000} />
-          <button type="submit" className="btn-primary" aria-label="Send">
-            <Send size={15} />
-          </button>
-        </form>
+    <Modal title={title} onClose={onClose} className="chat-panel">
+      <div className="chat-header">
+        <h3>{title}</h3>
+        <button type="button" onClick={onClose} className="icon-button" aria-label="Close chat">
+          <X size={18} />
+        </button>
       </div>
-    </div>
+      <ErrorBanner error={error || sendError} />
+      <div className="chat-messages">
+        {messages.length === 0 && <p className="muted">No messages yet. Say hello!</p>}
+        {messages.map((m) => (
+          <div key={m.id} className={`chat-bubble ${m.senderId === user?.id ? 'mine' : ''}`}>
+            <span>{m.body}</span>
+            {m.masked && <small>Contact details are hidden until the booking is confirmed.</small>}
+          </div>
+        ))}
+        <div ref={bottomRef} />
+      </div>
+      <form onSubmit={send} className="chat-form">
+        <input
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          aria-label="Message"
+          placeholder="Type a message"
+          maxLength={2000}
+        />
+        <button type="submit" className="btn-primary" aria-label="Send">
+          <Send size={15} />
+        </button>
+      </form>
+    </Modal>
   );
 }

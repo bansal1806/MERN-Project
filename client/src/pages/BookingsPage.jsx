@@ -18,10 +18,12 @@ import { payOrder } from '../services/payments';
 import { useAuth } from '../hooks/useAuth';
 import { useResource } from '../hooks/useResource';
 import { useSocketEvent } from '../hooks/useSocketEvent';
+import { useUi } from '../hooks/useUi';
 import { dateRange, itemsTitle, rupees, shortDate, statusLabel } from '../utils/format';
 import { BOOKING_STEPS, DISPUTE_REASONS, SERVICE_STEPS } from '../utils/constants';
 import { Empty, ErrorBanner, Loading, StatusPill, SuccessBanner } from '../components/Feedback';
 import ChatPanel from '../components/ChatPanel';
+import Modal from '../components/ui/Modal';
 import DisputePanel from '../components/DisputePanel';
 import PhotoUploader from '../components/PhotoUploader';
 
@@ -45,7 +47,7 @@ function Photos({ title, urls }) {
   return (
     <div className="photo-strip">
       <p>
-        <Camera size={14} color="#d97706" /> {title}
+        <Camera size={14} color="var(--color-marigold-600)" /> {title}
       </p>
       <div>
         {urls.map((url) => (
@@ -71,7 +73,7 @@ export default function BookingsPage() {
   });
   const [chat, setChat] = useState(null);
   const [actionError, setActionError] = useState(null);
-  const [message, setMessage] = useState(location.state?.message || '');
+  const { toast, ask } = useUi();
   const [reviewed, setReviewed] = useState({});
   const [now] = useState(() => Date.now());
   const [evidence, setEvidence] = useState([]);
@@ -79,6 +81,7 @@ export default function BookingsPage() {
   const evidenceUrls = evidence.map((f) => f.url).filter(Boolean);
   const openModal = (next) => {
     setEvidence([]);
+    setActionError(null);
     setModal(next);
   };
 
@@ -99,7 +102,7 @@ export default function BookingsPage() {
     setActionError(null);
     try {
       await fn();
-      if (success) setMessage(success);
+      toast(success);
       reload();
       return true;
     } catch (err) {
@@ -131,9 +134,17 @@ export default function BookingsPage() {
       });
     }, 'Balance paid. The vendor payout will be released after completion.');
 
-  const cancel = (b) => {
-    const reason = window.prompt('Why are you cancelling? (refund follows the cancellation policy)');
-    if (!reason || reason.trim().length < 3) return;
+  const cancel = async (b) => {
+    const reason = await ask({
+      title: `Cancel ${b.bookingNo}?`,
+      message: 'Your refund follows the cancellation policy. Your deposit is always refunded in full.',
+      label: 'Why are you cancelling?',
+      minLength: 3,
+      confirmLabel: 'Cancel booking',
+      cancelLabel: 'Keep booking',
+      danger: true,
+    });
+    if (reason === null) return;
     run(() => api.post(`/bookings/${b.id}/cancel`, { reason }), 'Booking cancelled. Any refund is on its way.');
   };
 
@@ -188,8 +199,11 @@ export default function BookingsPage() {
         <p className="muted">Track escrow status, check delivery photos, raise problems in time and review vendors.</p>
       </div>
 
-      <SuccessBanner message={message} />
-      <ErrorBanner error={bookings.error || actionError} onRetry={bookings.error ? reload : undefined} />
+      <SuccessBanner message={location.state?.message} />
+      <ErrorBanner
+        error={bookings.error || (modal ? null : actionError)}
+        onRetry={bookings.error ? reload : undefined}
+      />
 
       {bookings.data.items.length === 0 && (
         <Empty title="No bookings yet">Rent something from the catalogue to see it here.</Empty>
@@ -316,7 +330,7 @@ export default function BookingsPage() {
                     openModal({ type: 'dispute', booking: b });
                   }}
                 >
-                  <AlertTriangle size={14} color="#d97706" /> Report a problem
+                  <AlertTriangle size={14} color="var(--color-marigold-600)" /> Report a problem
                 </button>
               )}
               {st === 'completed' && !b.reviewed && !reviewed[b.id] && (
@@ -353,12 +367,17 @@ export default function BookingsPage() {
       })}
 
       {modal && (
-        <div className="modal-backdrop">
-          <form onSubmit={submitModal} className="panel-box modal-card">
+        <Modal title="Booking form" onClose={() => setModal(null)} className="modal-card">
+          <form onSubmit={submitModal} className="flex flex-col gap-3">
+            <ErrorBanner error={actionError} />
             {modal.type === 'dispute' && (
               <>
                 <h3>Report a problem — {modal.booking.bookingNo}</h3>
-                <select value={form.reason} onChange={(e) => setForm({ ...form, reason: e.target.value })}>
+                <select
+                  aria-label="What went wrong?"
+                  value={form.reason}
+                  onChange={(e) => setForm({ ...form, reason: e.target.value })}
+                >
                   {DISPUTE_REASONS.map((r) => (
                     <option key={r.id} value={r.id}>
                       {r.label}
@@ -390,7 +409,11 @@ export default function BookingsPage() {
             {modal.type === 'review' && (
               <>
                 <h3>Review {modal.booking.vendor?.businessName}</h3>
-                <select value={form.rating} onChange={(e) => setForm({ ...form, rating: e.target.value })}>
+                <select
+                  aria-label="Rating"
+                  value={form.rating}
+                  onChange={(e) => setForm({ ...form, rating: e.target.value })}
+                >
                   {[5, 4, 3, 2, 1].map((n) => (
                     <option key={n} value={n}>
                       {'★'.repeat(n)} ({n})
@@ -417,7 +440,7 @@ export default function BookingsPage() {
               </button>
             </div>
           </form>
-        </div>
+        </Modal>
       )}
 
       {disputeOf && (

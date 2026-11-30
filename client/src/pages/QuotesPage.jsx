@@ -6,8 +6,9 @@ import { payOrder } from '../services/payments';
 import { useAuth } from '../hooks/useAuth';
 import { useResource } from '../hooks/useResource';
 import { useSocketEvent } from '../hooks/useSocketEvent';
+import { useUi } from '../hooks/useUi';
 import { daysFromToday, rupees, shortDate, toPaise } from '../utils/format';
-import { Empty, ErrorBanner, Loading, StatusPill, SuccessBanner } from '../components/Feedback';
+import { Empty, ErrorBanner, Loading, StatusPill } from '../components/Feedback';
 import AddressSearch from '../components/AddressSearch';
 import ChatPanel from '../components/ChatPanel';
 
@@ -23,8 +24,9 @@ const EMPTY = {
   location: null,
 };
 
-function QuoteCard({ quote, requirement, onChanged, onChat, setError, setMessage }) {
+function QuoteCard({ quote, requirement, onChanged, onChat, setError }) {
   const { user } = useAuth();
+  const { toast } = useUi();
   const navigate = useNavigate();
   const [counter, setCounter] = useState('');
   const [payment, setPayment] = useState('advance');
@@ -37,7 +39,7 @@ function QuoteCard({ quote, requirement, onChanged, onChat, setError, setMessage
     setError(null);
     try {
       await fn();
-      setMessage(success);
+      toast(success);
       onChanged();
     } catch (err) {
       setError(err);
@@ -144,7 +146,7 @@ function QuoteCard({ quote, requirement, onChanged, onChat, setError, setMessage
 export default function QuotesPage() {
   const [form, setForm] = useState(EMPTY);
   const [error, setError] = useState(null);
-  const [message, setMessage] = useState('');
+  const { toast } = useUi();
   const [chat, setChat] = useState(null);
 
   const load = useCallback(() => api.get('/requirements/mine'), []);
@@ -172,7 +174,7 @@ export default function QuotesPage() {
         address: form.address,
         location: form.location,
       });
-      setMessage(
+      toast(
         `Requirement posted. ${notifiedVendors} nearby vendor${notifiedVendors === 1 ? ' was' : 's were'} notified.`,
       );
       setForm(EMPTY);
@@ -184,9 +186,9 @@ export default function QuotesPage() {
 
   return (
     <div className="stack" style={{ maxWidth: '960px', margin: '0 auto' }}>
-      <div className="panel-box" style={{ marginBottom: 0 }}>
+      <div className="panel-box mb-0">
         <h1 className="panel-title big">
-          <FileText size={20} color="#d97706" /> Custom Event Quotes
+          <FileText size={20} color="var(--color-marigold-600)" /> Custom Event Quotes
         </h1>
         <p className="muted">
           Post a catering, tent or multi-item requirement and negotiate with verified Jaipur vendors (up to 3
@@ -194,10 +196,9 @@ export default function QuotesPage() {
         </p>
       </div>
 
-      <SuccessBanner message={message} />
       <ErrorBanner error={error || requirements.error} onRetry={requirements.error ? reload : undefined} />
 
-      <form onSubmit={post} className="panel-box form-grid" style={{ marginBottom: 0 }}>
+      <form onSubmit={post} className="panel-box form-grid mb-0">
         <label>
           Event
           <input
@@ -276,7 +277,7 @@ export default function QuotesPage() {
         <Empty title="No requirements yet">Post one above and nearby vendors will send quotes.</Empty>
       ) : (
         requirements.data.map((req) => (
-          <div key={req.id} className="panel-box" style={{ marginBottom: 0 }}>
+          <div key={req.id} className="panel-box mb-0">
             <div className="booking-head">
               <div>
                 <span className="accent small">
@@ -310,7 +311,6 @@ export default function QuotesPage() {
                     })
                   }
                   setError={setError}
-                  setMessage={setMessage}
                 />
               ))
             )}

@@ -1,4 +1,6 @@
 import { AlertCircle, CheckCircle, Inbox, Loader2, RefreshCw } from 'lucide-react';
+import Button from './ui/Button';
+import Card from './ui/Card';
 
 export function ErrorBanner({ error, onRetry }) {
   if (!error) return null;
@@ -8,9 +10,9 @@ export function ErrorBanner({ error, onRetry }) {
       <AlertCircle size={15} />
       <span style={{ flex: 1 }}>{message}</span>
       {onRetry && (
-        <button type="button" onClick={onRetry} className="link-button">
+        <Button variant="secondary" className="small" onClick={onRetry}>
           <RefreshCw size={13} /> Retry
-        </button>
+        </Button>
       )}
     </div>
   );
@@ -27,19 +29,19 @@ export function SuccessBanner({ message }) {
 
 export function Loading({ label = 'Loading...' }) {
   return (
-    <div className="panel-box loading-box" aria-busy="true">
+    <Card className="loading-box" aria-busy="true">
       <Loader2 size={18} className="spin" /> {label}
-    </div>
+    </Card>
   );
 }
 
 export function Empty({ title, children }) {
   return (
-    <div className="panel-box empty-box">
-      <Inbox size={34} color="#94a3b8" />
+    <Card className="empty-box">
+      <Inbox size={34} color="var(--color-ink-muted)" />
       <p style={{ fontWeight: 700 }}>{title}</p>
-      {children && <div style={{ fontSize: '0.8rem', color: '#64748b' }}>{children}</div>}
-    </div>
+      {children && <div style={{ fontSize: '0.8rem', color: 'var(--color-ink-muted)' }}>{children}</div>}
+    </Card>
   );
 }
 

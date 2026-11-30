@@ -31,6 +31,7 @@ import {
 } from 'recharts';
 import { api, apiList } from '../services/api';
 import { useResource } from '../hooks/useResource';
+import { useUi } from '../hooks/useUi';
 import {
   dateRange,
   daysFromToday,
@@ -41,7 +42,7 @@ import {
   statusLabel,
   toPaise,
 } from '../utils/format';
-import { Empty, ErrorBanner, Loading, StatusPill, SuccessBanner } from '../components/Feedback';
+import { Empty, ErrorBanner, Loading, StatusPill } from '../components/Feedback';
 
 const TABS = [
   { id: 'reports', label: 'Reports', icon: BarChart3 },
@@ -91,26 +92,24 @@ const COUNT_KEYS = [
 
 function useAction() {
   const [error, setError] = useState(null);
-  const [message, setMessage] = useState('');
+  const { toast, ask } = useUi();
   const run = async (fn, success) => {
     setError(null);
-    setMessage('');
     try {
       await fn();
-      setMessage(success);
+      toast(success);
       return true;
     } catch (err) {
       setError(err);
       return false;
     }
   };
-  return { error, message, run };
+  return { error, run, toast, ask };
 }
 
 function Feedback({ action, resource }) {
   return (
     <>
-      <SuccessBanner message={action.message} />
       <ErrorBanner error={resource?.error || action.error} onRetry={resource?.error ? resource.reload : undefined} />
     </>
   );
@@ -175,7 +174,7 @@ function Reports() {
         </div>
       </div>
 
-      <div className="panel-box" style={{ marginBottom: 0 }}>
+      <div className="panel-box mb-0">
         <h3 className="panel-title">GMV and revenue per day (₹)</h3>
         {chartSeries.length === 0 ? (
           <p className="muted">No paid bookings in this period.</p>
@@ -183,20 +182,20 @@ function Reports() {
           <div className="chart-box">
             <ResponsiveContainer width="100%" height={260}>
               <LineChart data={chartSeries}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
+                <CartesianGrid strokeDasharray="3 3" stroke="var(--color-line)" />
                 <XAxis dataKey="period" fontSize={11} />
                 <YAxis fontSize={11} />
                 <Tooltip />
                 <Legend />
-                <Line type="monotone" dataKey="GMV" stroke="#d97706" strokeWidth={2} dot={false} />
-                <Line type="monotone" dataKey="Revenue" stroke="#16a34a" strokeWidth={2} dot={false} />
+                <Line type="monotone" dataKey="GMV" stroke="var(--color-marigold-600)" strokeWidth={2} dot={false} />
+                <Line type="monotone" dataKey="Revenue" stroke="var(--color-success-700)" strokeWidth={2} dot={false} />
               </LineChart>
             </ResponsiveContainer>
           </div>
         )}
       </div>
 
-      <div className="panel-box" style={{ marginBottom: 0 }}>
+      <div className="panel-box mb-0">
         <h3 className="panel-title">Top categories by rent (₹)</h3>
         {chartTop.length === 0 ? (
           <p className="muted">No category data yet.</p>
@@ -204,18 +203,18 @@ function Reports() {
           <div className="chart-box">
             <ResponsiveContainer width="100%" height={260}>
               <BarChart data={chartTop}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
+                <CartesianGrid strokeDasharray="3 3" stroke="var(--color-line)" />
                 <XAxis dataKey="name" fontSize={11} />
                 <YAxis fontSize={11} />
                 <Tooltip />
-                <Bar dataKey="Rent" fill="#d97706" radius={[4, 4, 0, 0]} />
+                <Bar dataKey="Rent" fill="var(--color-marigold-600)" radius={[4, 4, 0, 0]} />
               </BarChart>
             </ResponsiveContainer>
           </div>
         )}
       </div>
 
-      <div className="panel-box" style={{ marginBottom: 0 }}>
+      <div className="panel-box mb-0">
         <h3 className="panel-title">Bookings by status</h3>
         <div className="chip-row">
           {Object.entries(s.bookingsByStatus).map(([status, n]) => (
@@ -235,13 +234,21 @@ function KycViewer({ vendor, onChanged }) {
   const action = useAction();
 
   const verify = async (kind, verified) => {
-    const note = verified ? undefined : window.prompt('What is wrong with this document?') || undefined;
+    const note = verified
+      ? ''
+      : await action.ask({
+          title: `Mark ${statusLabel(kind)} as not valid?`,
+          label: 'What is wrong with this document?',
+          confirmLabel: 'Mark as not valid',
+          danger: true,
+        });
+    if (note === null) return;
     if (
       await action.run(
         () =>
           api.patch(`/admin/vendors/${vendor.id}/kyc/${kind}`, {
             verified,
-            note,
+            note: note || undefined,
           }),
         verified ? `${kind} verified.` : `${kind} marked as not valid.`,
       )
@@ -250,9 +257,18 @@ function KycViewer({ vendor, onChanged }) {
   };
 
   const setStatus = async (status) => {
-    const reason = status === 'approved' ? undefined : window.prompt('Reason (sent to the vendor)') || undefined;
+    const reason =
+      status === 'approved'
+        ? ''
+        : await action.ask({
+            title: `${status === 'rejected' ? 'Reject' : 'Suspend'} ${vendor.businessName}?`,
+            label: 'Reason',
+            confirmLabel: status === 'rejected' ? 'Reject vendor' : 'Suspend vendor',
+            danger: true,
+          });
+    if (reason === null) return;
     if (
-      await action.run(() => api.patch(`/admin/vendors/${vendor.id}/status`, { status, reason }), `Vendor ${status}.`)
+      await action.run(() => api.patch(`/admin/vendors/${vendor.id}/status`, { status, reason: reason || undefined }))
     )
       onChanged(`${vendor.businessName}: vendor ${status}.`);
   };
@@ -324,11 +340,10 @@ function Vendors() {
   const [open, setOpen] = useState(null);
   const load = useCallback(() => apiList('/admin/vendors', { query: { status, limit: 50 } }), [status]);
   const vendors = useResource(load, { items: [], meta: {} });
-  const [notice, setNotice] = useState('');
+  const { toast } = useUi();
 
   return (
     <div className="stack">
-      <SuccessBanner message={notice} />
       <select
         className="full-select"
         value={status}
@@ -348,7 +363,7 @@ function Vendors() {
         <Empty title="Nothing here">No vendors with this status.</Empty>
       ) : (
         vendors.data.items.map((v) => (
-          <div key={v.id} className="panel-box" style={{ marginBottom: 0 }}>
+          <div key={v.id} className="panel-box mb-0">
             <div className="booking-head">
               <div>
                 <h3>{v.businessName}</h3>
@@ -368,7 +383,7 @@ function Vendors() {
               <KycViewer
                 vendor={v}
                 onChanged={(text) => {
-                  setNotice(text);
+                  toast(text);
                   setOpen(null);
                   vendors.reload();
                 }}
@@ -388,10 +403,19 @@ function Listings() {
   const listings = useResource(load, { items: [], meta: {} });
 
   const update = async (l, next) => {
-    const reason = next === 'rejected' ? window.prompt('Why is this listing rejected?') || undefined : undefined;
+    const reason =
+      next === 'rejected'
+        ? await action.ask({
+            title: `Reject ${l.title}?`,
+            label: 'Why is this listing rejected?',
+            confirmLabel: 'Reject listing',
+            danger: true,
+          })
+        : '';
+    if (reason === null) return;
     if (
       await action.run(
-        () => api.patch(`/admin/listings/${l.id}/status`, { status: next, reason }),
+        () => api.patch(`/admin/listings/${l.id}/status`, { status: next, reason: reason || undefined }),
         `Listing ${statusLabel(next).toLowerCase()}.`,
       )
     )
@@ -481,7 +505,7 @@ function DisputeCard({ dispute, onDone, action }) {
   };
 
   return (
-    <div className="panel-box" style={{ marginBottom: 0 }}>
+    <div className="panel-box mb-0">
       <div className="booking-head">
         <div>
           <span className="booking-no">{b?.bookingNo}</span>
@@ -599,8 +623,19 @@ function Bookings() {
   const bookings = useResource(load, { items: [], meta: {} });
 
   const opsCheck = async (b) => {
-    const note = window.prompt('Ops check note (called vendor, confirmed stock, etc.)') || undefined;
-    if (await action.run(() => api.post(`/admin/bookings/${b.id}/ops-check`, { note }), 'Ops check recorded.'))
+    const note = await action.ask({
+      title: `Record the ops check for ${b.bookingNo}`,
+      message: 'For example, you called the vendor and confirmed the stock.',
+      label: 'Note',
+      confirmLabel: 'Record check',
+    });
+    if (note === null) return;
+    if (
+      await action.run(
+        () => api.post(`/admin/bookings/${b.id}/ops-check`, { note: note || undefined }),
+        'Ops check recorded.',
+      )
+    )
       bookings.reload();
   };
 
@@ -634,7 +669,7 @@ function Bookings() {
       {bookings.loading ? (
         <Loading />
       ) : (
-        <div className="table-wrap">
+        <div className="table-wrap" role="region" tabIndex={0} aria-label="Bookings table">
           <table className="data-table">
             <thead>
               <tr>
@@ -778,7 +813,7 @@ function Coupons() {
 
   return (
     <div className="stack">
-      <form onSubmit={create} className="panel-box form-grid" style={{ marginBottom: 0 }}>
+      <form onSubmit={create} className="panel-box form-grid mb-0">
         <label>
           Code
           <input required pattern="[A-Za-z0-9]{3,20}" value={form.code} onChange={set('code')} placeholder="DIWALI10" />
@@ -869,13 +904,22 @@ function UsersTab() {
   const users = useResource(load, { items: [], meta: {} });
 
   const toggle = async (u) => {
-    const reason = !u.isBlocked ? window.prompt('Why block this user?') || undefined : undefined;
+    const reason = u.isBlocked
+      ? ''
+      : await action.ask({
+          title: `Block ${u.name}?`,
+          message: 'They will be signed out straight away.',
+          label: 'Reason',
+          confirmLabel: 'Block user',
+          danger: true,
+        });
+    if (reason === null) return;
     if (
       await action.run(
         () =>
           api.patch(`/admin/users/${u.id}/status`, {
             isBlocked: !u.isBlocked,
-            reason,
+            reason: reason || undefined,
           }),
         u.isBlocked ? 'User unblocked.' : 'User blocked and signed out.',
       )
@@ -912,7 +956,7 @@ function UsersTab() {
       {users.loading ? (
         <Loading />
       ) : (
-        <div className="table-wrap">
+        <div className="table-wrap" role="region" tabIndex={0} aria-label="Users table">
           <table className="data-table">
             <thead>
               <tr>
@@ -979,7 +1023,13 @@ function SettingsForm({ initial, onSaved }) {
   };
 
   const reset = async () => {
-    if (!window.confirm('Restore all platform settings to the defaults?')) return;
+    const sure = await action.ask({
+      title: 'Restore the default settings?',
+      message: 'All fees and rules go back to their default values.',
+      confirmLabel: 'Restore defaults',
+      danger: true,
+    });
+    if (!sure) return;
     if (await action.run(() => api.post('/admin/settings/reset'), 'Settings restored to defaults.')) onSaved();
   };
 
@@ -997,7 +1047,7 @@ function SettingsForm({ initial, onSaved }) {
   );
 
   return (
-    <form onSubmit={save} className="panel-box" style={{ marginBottom: 0 }}>
+    <form onSubmit={save} className="panel-box mb-0">
       <Feedback action={action} />
       <h3 className="panel-title">Rates (%)</h3>
       <div className="form-grid-3">{RATE_KEYS.map((k) => field(k, '(%)'))}</div>
@@ -1034,7 +1084,7 @@ function Audit() {
   const logs = useResource(load, { items: [], meta: {} });
   if (logs.loading) return <Loading />;
   return (
-    <div className="table-wrap">
+    <div className="table-wrap" role="region" tabIndex={0} aria-label="Audit log table">
       <ErrorBanner error={logs.error} onRetry={logs.reload} />
       <table className="data-table">
         <thead>
@@ -1103,7 +1153,7 @@ function Categories() {
 
   return (
     <div className="stack">
-      <form onSubmit={create} className="panel-box form-grid-3" style={{ marginBottom: 0 }}>
+      <form onSubmit={create} className="panel-box form-grid-3 mb-0">
         <label>
           Name
           <input
@@ -1243,7 +1293,7 @@ function Payments() {
       {payments.loading ? (
         <Loading />
       ) : (
-        <div className="table-wrap">
+        <div className="table-wrap" role="region" tabIndex={0} aria-label="Payments table">
           <table className="data-table">
             <thead>
               <tr>
@@ -1276,7 +1326,7 @@ function Payments() {
         </div>
       )}
 
-      <div className="panel-box" style={{ marginBottom: 0 }}>
+      <div className="panel-box mb-0">
         <h3 className="panel-title">Razorpay webhooks (latest 50)</h3>
         <ErrorBanner error={hooks.error} onRetry={hooks.reload} />
         {hooks.data.length === 0 && <p className="muted">No webhook events received yet.</p>}
@@ -1318,7 +1368,7 @@ export default function AdminPage() {
   const View = VIEWS[tab];
   return (
     <div className="stack">
-      <div className="panel-box" style={{ marginBottom: 0 }}>
+      <div className="panel-box mb-0">
         <h1 className="panel-title big">Utsav Rent admin</h1>
         <div className="segmented wrap" role="tablist">
           {TABS.map(({ id, label, icon: Icon }) => (

@@ -4,7 +4,8 @@ import { ArrowLeft, Star, MapPin, ShieldCheck } from 'lucide-react';
 import { api, apiList } from '../services/api';
 import { useResource } from '../hooks/useResource';
 import { imageOf, rupees, shortDate, statusLabel } from '../utils/format';
-import { Empty, ErrorBanner, Loading } from '../components/Feedback';
+import { Empty, ErrorBanner } from '../components/Feedback';
+import { ListingGridSkeleton } from '../components/ui/Skeleton';
 
 export default function VendorPublicPage() {
   const { id } = useParams();
@@ -13,7 +14,7 @@ export default function VendorPublicPage() {
   const loadReviews = useCallback(() => apiList(`/vendors/${id}/reviews`, { query: { limit: 20 } }), [id]);
   const reviews = useResource(loadReviews, { items: [], meta: {} });
 
-  if (profile.loading) return <Loading label="Loading vendor..." />;
+  if (profile.loading) return <ListingGridSkeleton label="Loading vendor..." />;
   if (profile.error) return <ErrorBanner error={profile.error} onRetry={profile.reload} />;
 
   const { vendor, listings } = profile.data;
@@ -24,16 +25,17 @@ export default function VendorPublicPage() {
         <ArrowLeft size={15} /> Back to Catalog
       </Link>
 
-      <div className="panel-box vendor-hero" style={{ marginBottom: 0 }}>
+      <div className="panel-box vendor-hero mb-0">
         {vendor.logoUrl && <img src={vendor.logoUrl} alt={vendor.businessName} className="vendor-logo" />}
         <div>
           <h1 className="panel-title big" style={{ marginBottom: '0.25rem' }}>
             {vendor.businessName}
           </h1>
           <p className="muted">
-            <Star size={13} color="#f59e0b" fill="#f59e0b" /> {vendor.ratingAvg || 'New'} ({vendor.ratingCount} reviews)
-            • <MapPin size={13} /> Serves within {vendor.serviceRadiusKm} km • <ShieldCheck size={13} color="#16a34a" />{' '}
-            KYC verified • On Utsav Rent since {shortDate(vendor.createdAt)}
+            <Star size={13} color="var(--color-marigold-500)" fill="var(--color-marigold-500)" />{' '}
+            {vendor.ratingAvg || 'New'} ({vendor.ratingCount} reviews) • <MapPin size={13} /> Serves within{' '}
+            {vendor.serviceRadiusKm} km • <ShieldCheck size={13} color="var(--color-success-700)" /> KYC verified • On
+            Utsav Rent since {shortDate(vendor.createdAt)}
           </p>
           <div className="chip-row" style={{ marginTop: '0.5rem' }}>
             {vendor.vendorType.map((t) => (
@@ -63,7 +65,8 @@ export default function VendorPublicPage() {
                 <div className="card-content">
                   <h3>{l.title}</h3>
                   <p>
-                    <Star size={12} color="#f59e0b" fill="#f59e0b" /> {l.ratingAvg || 'New'} ({l.ratingCount})
+                    <Star size={12} color="var(--color-marigold-500)" fill="var(--color-marigold-500)" />{' '}
+                    {l.ratingAvg || 'New'} ({l.ratingCount})
                   </p>
                 </div>
               </Link>
@@ -72,7 +75,7 @@ export default function VendorPublicPage() {
         )}
       </div>
 
-      <div className="panel-box" style={{ marginBottom: 0 }}>
+      <div className="panel-box mb-0">
         <h2 className="panel-title">Reviews</h2>
         <ErrorBanner error={reviews.error} />
         {reviews.data.items.length === 0 && <p className="muted">No reviews yet.</p>}

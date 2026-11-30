@@ -15,12 +15,12 @@ export default function ResultsMap({ center, radiusKm, items }) {
         <Circle
           center={[center.lat, center.lng]}
           radius={radiusKm * 1000}
-          pathOptions={{ color: '#d97706', weight: 1, fillOpacity: 0.05 }}
+          pathOptions={{ color: 'var(--color-marigold-600)', weight: 1, fillOpacity: 0.05 }}
         />
         <CircleMarker
           center={[center.lat, center.lng]}
           radius={7}
-          pathOptions={{ color: '#0f172a', fillColor: '#0f172a', fillOpacity: 1 }}
+          pathOptions={{ color: 'var(--color-maroon-900)', fillColor: 'var(--color-maroon-900)', fillOpacity: 1 }}
         >
           <Popup>Your event location</Popup>
         </CircleMarker>
@@ -29,7 +29,11 @@ export default function ResultsMap({ center, radiusKm, items }) {
             key={item.id}
             center={[item.location.coordinates[1], item.location.coordinates[0]]}
             radius={9}
-            pathOptions={{ color: '#b45309', fillColor: '#f59e0b', fillOpacity: 0.9 }}
+            pathOptions={{
+              color: 'var(--color-marigold-700)',
+              fillColor: 'var(--color-marigold-500)',
+              fillOpacity: 0.9,
+            }}
           >
             <Popup>
               <strong>{item.title}</strong>

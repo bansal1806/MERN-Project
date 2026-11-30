@@ -2,6 +2,7 @@ import { vi } from 'vitest';
 import { render } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { AuthContext, CartContext } from '../context/contexts';
+import { UiProvider } from '../context/UiContext';
 
 export const customer = { id: 'u1', name: 'Aarav Sharma', email: 'aarav@example.com', role: 'customer' };
 
@@ -32,12 +33,14 @@ export function renderPage(element, { path = '/', route = '/', user = customer, 
   return render(
     <AuthContext.Provider value={{ user, loading: false, saveSession: vi.fn(), refreshUser: vi.fn(), logout: vi.fn() }}>
       <CartContext.Provider value={cartValue}>
-        <MemoryRouter initialEntries={[route]}>
-          <Routes>
-            <Route path={path} element={element} />
-            <Route path="*" element={<p>Navigated away</p>} />
-          </Routes>
-        </MemoryRouter>
+        <UiProvider>
+          <MemoryRouter initialEntries={[route]}>
+            <Routes>
+              <Route path={path} element={element} />
+              <Route path="*" element={<p>Navigated away</p>} />
+            </Routes>
+          </MemoryRouter>
+        </UiProvider>
       </CartContext.Provider>
     </AuthContext.Provider>,
   );
