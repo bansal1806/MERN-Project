@@ -1,5 +1,6 @@
 import { AuditLog, Booking, Coupon, Dispute, Listing, User, Vendor, kycProblems } from '../models/index.js';
 import { AppError } from '../utils/AppError.js';
+import { endOfDay } from '../utils/dates.js';
 import { ok } from '../utils/respond.js';
 import { escapeRegex } from '../utils/validators.js';
 import { resolveDispute as runResolve } from '../services/dispute.js';
@@ -118,7 +119,7 @@ export async function resolveDispute(req, res) {
 export async function summary(req, res) {
   const { from, to } = req.query;
   const range = {};
-  if (from || to) range.createdAt = { ...(from && { $gte: from }), ...(to && { $lte: to }) };
+  if (from || to) range.createdAt = { ...(from && { $gte: from }), ...(to && { $lte: endOfDay(to) }) };
 
   const [byStatus, money, openDisputes, vendors] = await Promise.all([
     Booking.aggregate([{ $match: range }, { $group: { _id: '$status', count: { $sum: 1 } } }]),

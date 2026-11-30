@@ -1,7 +1,7 @@
 import { Booking, Quote, Requirement, Vendor } from '../models/index.js';
 import { settings } from '../config/settings.js';
 import { AppError } from '../utils/AppError.js';
-import { toDay } from '../utils/dates.js';
+import { endOfDay, toDay } from '../utils/dates.js';
 import { runInTransaction } from '../utils/transaction.js';
 import { emitToUser } from '../sockets/index.js';
 import { priceService } from './pricing.js';
@@ -37,7 +37,7 @@ export async function postRequirement(user, data) {
     endDate: data.endDate ? toDay(data.endDate) : eventDate,
     postedBy: user._id,
     organisationId: user.organisationId,
-    expiresAt: data.expiresAt ?? new Date(eventDate.getTime() + 24 * 3600 * 1000 - 1),
+    expiresAt: endOfDay(data.expiresAt ?? eventDate),
   });
 
   const vendors = await vendorsNear(requirement.location);

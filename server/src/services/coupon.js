@@ -1,5 +1,6 @@
 import { Coupon } from '../models/index.js';
 import { AppError } from '../utils/AppError.js';
+import { endOfDay } from '../utils/dates.js';
 
 function invalid(message) {
   return new AppError(400, 'COUPON_INVALID', message);
@@ -9,7 +10,7 @@ export async function evaluateCoupon(code, userId, orderValue, now = new Date())
   const coupon = await Coupon.findOne({ code: code.trim().toUpperCase() });
   if (!coupon || !coupon.isActive) throw invalid('This coupon code is not valid');
   if (coupon.validFrom && now < coupon.validFrom) throw invalid('This coupon is not active yet');
-  if (coupon.validTo && now > coupon.validTo) throw invalid('This coupon has expired');
+  if (coupon.validTo && now > endOfDay(coupon.validTo)) throw invalid('This coupon has expired');
   if (coupon.usageLimit && coupon.usedCount >= coupon.usageLimit) throw invalid('This coupon has been fully used');
   const usedByMe = coupon.usedBy.filter((u) => u.userId.equals(userId)).length;
   if (usedByMe >= coupon.perUserLimit) throw invalid('You have already used this coupon');

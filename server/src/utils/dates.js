@@ -11,6 +11,10 @@ export function addDays(value, n) {
   return new Date(toDay(value).getTime() + n * DAY);
 }
 
+export function endOfDay(value) {
+  return new Date(addDays(value, 1).getTime() - 1);
+}
+
 export function daysBetweenInclusive(start, end) {
   return Math.round((toDay(end) - toDay(start)) / DAY) + 1;
 }
