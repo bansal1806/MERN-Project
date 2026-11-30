@@ -11,6 +11,7 @@ Built with MongoDB, Express, React and Node.js.
 | API docs (Swagger) | https://mern-project-1-yc1x.onrender.com/api-docs |
 | Health check | https://mern-project-1-yc1x.onrender.com/health |
 | Source code | https://github.com/bansal1806/MERN-Project |
+| Slides | [docs/slides.pdf](docs/slides.pdf) |
 
 The API runs on Render's free tier, which sleeps when idle, so the first request after a while can take up to a minute. Open the health check link first to wake it up.
 
@@ -42,7 +43,7 @@ Coupons in the seed data: `XMAS10` and `WELCOME200`.
 | Layer | Choice |
 |---|---|
 | Database | MongoDB Atlas, Mongoose (2dsphere geo search, transactions) |
-| API | Node.js 20, Express 4, Zod validation through a `validate()` middleware |
+| API | Node.js 22, Express 4, Zod validation through a `validate()` middleware |
 | Auth | Email + password (bcrypt, cost 12), JWT access (15 min) and refresh (7 days) tokens in httpOnly cookies |
 | Security | Helmet, strict CORS, express-rate-limit, express-mongo-sanitize, ownership checks, audit log |
 | Payments | Razorpay test mode: orders, signature check, idempotent webhook, refunds; simulated payouts |
@@ -67,7 +68,7 @@ Coupons in the seed data: `XMAS10` and `WELCOME200`.
 
 Stretch features:
 - Swagger docs at `/api-docs`, generated from the routes and their Zod schemas.
-- Jest tests at **90% line coverage**, Vitest component tests, and Playwright end-to-end tests in a real browser.
+- Jest tests at **92% line coverage**, Vitest component tests, and Playwright end-to-end tests in a real browser.
 - A k6 load test for search and checkout at 5x peak (`server/load/search-and-checkout.k6.js`).
 - GitHub Actions CI.
 - Search with event venue, distance, price and rating filters, and a Leaflet/OpenStreetMap results map.
@@ -211,7 +212,7 @@ The API runs on `http://localhost:5000`, the app on `http://localhost:5173`, and
 
 | Level | Tool | What it covers | Run it |
 |---|---|---|---|
-| API and integration | Jest, Supertest, mongodb-memory-server | Every route: auth, roles, validation, money maths, state changes, webhooks, sockets (123 tests, about 90% line coverage) | `cd server && npm test` |
+| API and integration | Jest, Supertest, mongodb-memory-server | Every route: auth, roles, validation, money maths, state changes, webhooks, sockets (125 tests, 92% line coverage) | `cd server && npm test` |
 | Components | Vitest, React Testing Library | Login and register form, cart and checkout summary, booking timeline and actions, listing editor, money and API helpers | `cd client && npm test` |
 | End to end | Playwright (Chromium) | Search, cart and pay, vendor accept, delivery and return photos, damage claim, dispute with evidence, admin decision and review; vendor sign-up, KYC review and approval, listing create, edit and approval; every admin tab; role checks | `cd client && npx playwright install chromium && npm run e2e` |
 | Load | k6 | Search and cart pricing ramping to 5x peak, with p95 targets of 1.5 s for search and 2 s for cart | `cd server && npm run e2e:server`, then `k6 run load/search-and-checkout.k6.js` |

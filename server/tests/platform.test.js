@@ -209,6 +209,37 @@ describe('admin tools', () => {
     await api.post(`/api/v1/admin/bookings/${id}/ops-check`).set('Cookie', m.admin).send({}).expect(200);
   });
 
+  test('reports that end today include the bookings made today', async () => {
+    const get = (path) =>
+      api
+        .get(`/api/v1/admin/reports/${path}from=${day(-30)}&to=${day(0)}`)
+        .set('Cookie', m.admin)
+        .expect(200);
+    const summary = (await get('summary?')).body.data;
+    expect(summary.activeBookings).toBeGreaterThan(0);
+    expect(summary.gmv).toBeGreaterThan(0);
+    expect((await get('timeseries?interval=day&')).body.data.length).toBeGreaterThan(0);
+    expect((await get('top-categories?')).body.data.length).toBeGreaterThan(0);
+  });
+
+  test('coupons and featured listings last until the end of their last day', async () => {
+    const { Coupon, Listing } = await import('../src/models/index.js');
+    const { evaluateCoupon } = await import('../src/services/coupon.js');
+    const { expireFeatured } = await import('../src/services/admin.js');
+    const lastDay = new Date('2030-01-10T00:00:00.000Z');
+    const thatEvening = new Date('2030-01-10T18:00:00.000Z');
+    const nextDay = new Date('2030-01-11T00:00:01.000Z');
+
+    await Coupon.create({ code: 'LASTDAY', type: 'flat', value: 5000, validTo: lastDay });
+    const used = await evaluateCoupon('LASTDAY', m.listing.id, 100000, thatEvening);
+    expect(used.discount).toBe(5000);
+    await expect(evaluateCoupon('LASTDAY', m.listing.id, 100000, nextDay)).rejects.toThrow('expired');
+
+    await Listing.updateOne({ _id: m.listing.id }, { isFeatured: true, featuredUntil: lastDay });
+    expect(await expireFeatured(thatEvening)).toBe(0);
+    expect(await expireFeatured(nextDay)).toBe(1);
+  });
+
   test('chart endpoints and the audit log work', async () => {
     const series = await api.get('/api/v1/admin/reports/timeseries?interval=day').set('Cookie', m.admin).expect(200);
     expect(series.body.data[0]).toEqual(

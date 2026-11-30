@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { login, logout, pdf, photos } from './helpers';
+import { login, logout, mockGeocode, pdf, photos } from './helpers';
 
 test.describe.configure({ mode: 'serial' });
 
@@ -10,6 +10,7 @@ const business = `Kavya Lights ${stamp}`;
 const listingTitle = `LED fairy curtain ${stamp}`;
 
 test('a new vendor registers, applies with KYC, gets approved and lists an item that goes live', async ({ page }) => {
+  await mockGeocode(page);
   await page.goto('/auth?role=vendor');
   await page
     .getByRole('button', { name: /sign up|create|register/i })
@@ -28,13 +29,6 @@ test('a new vendor registers, applies with KYC, gets approved and lists an item 
   await page.getByRole('button', { name: 'Sound & Light' }).click();
   await page.getByPlaceholder(/Search an area/).fill('Malviya Nagar Jaipur');
   await page.getByPlaceholder(/Search an area/).press('Enter');
-  const geocoded = await page
-    .locator('.address-result')
-    .first()
-    .waitFor({ timeout: 15000 })
-    .then(() => true)
-    .catch(() => false);
-  test.skip(!geocoded, 'The map search service did not answer, so the shop location cannot be set');
   await page.locator('.address-result').first().click();
   await page.getByLabel('Shop address').fill('Malviya Nagar, Jaipur');
   await page.getByLabel('PAN').fill('ABCDE1234F');

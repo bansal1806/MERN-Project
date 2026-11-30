@@ -138,8 +138,9 @@ export default function ListingDetailPage() {
                   />
                 </label>
                 <label>
-                  <Calendar size={13} style={{ display: 'inline', marginRight: '4px' }} />
-                  Start date
+                  <span className="label-icon">
+                    <Calendar size={13} /> Start date
+                  </span>
                   <input
                     type="date"
                     min={daysFromToday(0)}

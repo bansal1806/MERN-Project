@@ -7,6 +7,7 @@ export default defineConfig({
     chunkSizeWarningLimit: 600,
   },
   test: {
+    include: ['src/**/*.test.{js,jsx}'],
     environment: 'jsdom',
     globals: true,
     setupFiles: './src/test/setup.js',
