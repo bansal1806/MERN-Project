@@ -124,11 +124,9 @@ export default function BrowsePage() {
     <div>
       {!user && (
         <div className="banner banner-info">
-          <span style={{ flex: 1 }}>
-            Sign in as a <strong>Customer</strong> to book rentals and track orders.
-          </span>
-          <Link to="/auth?role=customer" className="btn-primary small">
-            Customer Login / Register
+          <span style={{ flex: 1 }}>Log in to book rentals and track your orders.</span>
+          <Link to="/auth" className="btn-primary small">
+            Log in / Register
           </Link>
         </div>
       )}

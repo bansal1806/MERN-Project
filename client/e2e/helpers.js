@@ -2,11 +2,11 @@ import { expect } from '@playwright/test';
 
 export const PASSWORD = 'utsav123';
 
-export async function login(page, email, role, password = PASSWORD) {
-  await page.goto(`/auth?role=${role}`);
+export async function login(page, email, password = PASSWORD) {
+  await page.goto('/auth');
   await page.getByLabel(/email/i).fill(email);
   await page.getByLabel(/password/i).fill(password);
-  await page.getByRole('button', { name: new RegExp(`login as ${role}`, 'i') }).click();
+  await page.getByRole('button', { name: 'Log in', exact: true }).click();
   await expect(page).not.toHaveURL(/\/auth/);
 }
 

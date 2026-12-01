@@ -7,7 +7,7 @@ import SiteFooter from '../components/SiteFooter';
 import { LAST_STEP, useSceneStep } from '../hooks/useSceneStep';
 import { daysFromToday } from '../utils/format';
 
-const VENDOR_SIGN_UP = '/auth?role=vendor&mode=register';
+const VENDOR_SIGN_UP = '/become-a-vendor';
 
 const SCENES = [
   'An empty courtyard',

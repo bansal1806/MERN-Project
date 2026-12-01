@@ -49,7 +49,7 @@ test('people who prefer less motion see the finished courtyard straight away', a
   expect(track).toBe(stage);
 });
 
-test('visitors can search, open a category and start vendor sign-up', async ({ page }) => {
+test('visitors can search, open a category and open the vendor application', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await mockGeocode(page);
   await page.goto('/');
@@ -73,7 +73,8 @@ test('visitors can search, open a category and start vendor sign-up', async ({ p
 
   await page.goto('/');
   await page.getByRole('link', { name: 'List your items' }).click();
-  await expect(page.getByRole('button', { name: /register as vendor/i })).toBeVisible();
+  await expect(page).toHaveURL(/\/become-a-vendor$/);
+  await expect(page.getByRole('button', { name: 'Send application' })).toBeVisible();
   await expect(page.getByRole('link', { name: 'terms' })).toHaveAttribute('href', '/terms');
   await expect(page.getByRole('link', { name: 'privacy policy' })).toHaveAttribute('href', '/privacy');
 });
@@ -92,7 +93,8 @@ test('signed-in people skip the marketing page and return to it after logging ou
     ['admin@utsavrent.in', 'admin', /\/admin$/],
   ];
   for (const [email, role, home] of people) {
-    await login(page, email, role);
+    await login(page, email);
+    await expect(page).toHaveURL(home);
     await page.goto('/');
     await expect(page).toHaveURL(home);
     if (role === 'customer') await page.goto('/bookings');
@@ -103,7 +105,7 @@ test('signed-in people skip the marketing page and return to it after logging ou
 });
 
 test('reloading after the short login expires keeps people signed in', async ({ page, context }) => {
-  await login(page, 'aarav@utsavrent.in', 'customer');
+  await login(page, 'aarav@utsavrent.in');
   await page.goto('/bookings');
   await expect(page.getByRole('heading', { name: /My Bookings/ })).toBeVisible();
 

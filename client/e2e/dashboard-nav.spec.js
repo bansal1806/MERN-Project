@@ -11,7 +11,7 @@ for (const { name, email, quick, more, path } of DASHBOARDS) {
   test(`${name} menus work on phones and computers`, async ({ page }) => {
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await page.setViewportSize({ width: 375, height: 700 });
-    await login(page, email, name.toLowerCase());
+    await login(page, email);
 
     const bar = page.getByRole('navigation', { name: `${name} quick menu` });
     await expect(page.getByRole('navigation', { name: `${name} menu`, exact: true })).toBeHidden();

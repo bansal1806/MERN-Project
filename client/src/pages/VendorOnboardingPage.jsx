@@ -32,7 +32,7 @@ function ExistingApplication({ vendor }) {
         <Store size={20} color="var(--color-marigold-600)" /> {vendor.businessName}
       </h1>
       <p>
-        Application status: <StatusPill status={vendor.status} />
+        Approval status: <StatusPill status={vendor.status} />
       </p>
       {vendor.status === 'pending' && (
         <p className="muted">Our team is checking your KYC documents. This usually takes one working day.</p>
@@ -54,7 +54,7 @@ export default function VendorOnboardingPage() {
   );
   const existing = useResource(load);
 
-  if (existing.loading) return <Loading label="Checking your vendor application..." />;
+  if (existing.loading) return <Loading label="Loading your vendor profile..." />;
   if (existing.error) return <ErrorBanner error={existing.error} onRetry={existing.reload} />;
   if (!needsApplication(existing.data)) return <ExistingApplication vendor={existing.data} />;
   return <ApplicationForm vendor={existing.data} onSent={existing.reload} />;
@@ -117,7 +117,7 @@ function ApplicationForm({ vendor, onSent }) {
         },
       });
       await refreshUser();
-      toast('Application sent. We will review your documents shortly.');
+      toast('Details sent. We will check your documents soon.');
       onSent();
     } catch (err) {
       setError(err);
@@ -130,16 +130,16 @@ function ApplicationForm({ vendor, onSent }) {
     <form onSubmit={submit} className="stack" style={{ maxWidth: '820px', margin: '0 auto' }}>
       <div className="panel-box mb-0">
         <h1 className="panel-title big">
-          <Store size={20} color="var(--color-marigold-600)" /> Become a Utsav Rent vendor
+          <Store size={20} color="var(--color-marigold-600)" /> Complete your vendor profile
         </h1>
         <p className="muted">
-          List your decor, tents, sound, catering or event services for customers across Jaipur. KYC is checked before
-          you go live.
+          Add your shop location, documents and payout details. Once we have checked your documents, you can start
+          listing items.
         </p>
         {vendor?.status === 'rejected' && (
           <p className="warn">
-            Your last application was rejected{vendor.statusReason ? `: ${vendor.statusReason}` : ''}. Fix the details
-            below and send it again.
+            Your details were not approved{vendor.statusReason ? `: ${vendor.statusReason}` : ''}. Fix the details below
+            and send it again.
           </p>
         )}
       </div>
@@ -275,7 +275,7 @@ function ApplicationForm({ vendor, onSent }) {
         disabled={submitting}
         style={{ justifyContent: 'center', padding: '0.8rem' }}
       >
-        <Send size={15} /> {submitting ? 'Sending...' : 'Submit application'}
+        <Send size={15} /> {submitting ? 'Sending...' : 'Submit for approval'}
       </button>
     </form>
   );

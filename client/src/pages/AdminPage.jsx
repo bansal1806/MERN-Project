@@ -16,6 +16,9 @@ import {
   FileText,
   FolderTree,
   CreditCard,
+  UserPlus,
+  Phone,
+  Mail,
 } from 'lucide-react';
 import {
   ResponsiveContainer,
@@ -35,6 +38,7 @@ import { useSocketEvent } from '../hooks/useSocketEvent';
 import { useUi } from '../hooks/useUi';
 import { AdminChangedContext } from '../context/contexts';
 import DashboardLayout from '../components/DashboardLayout';
+import VendorCredentials from '../components/VendorCredentials';
 import {
   dateRange,
   daysFromToday,
@@ -76,6 +80,12 @@ const GROUPS = [
   {
     title: 'Marketplace',
     items: [
+      {
+        id: 'applications',
+        label: 'Vendor applications',
+        icon: UserPlus,
+        description: 'Contact businesses that want to join and create their accounts.',
+      },
       {
         id: 'vendors',
         label: 'Vendor KYC',
@@ -388,6 +398,140 @@ function KycViewer({ vendor, onChanged }) {
           </button>
         )}
       </div>
+    </div>
+  );
+}
+
+function Applications() {
+  const [status, setStatus] = useState('new');
+  const [busy, setBusy] = useState(false);
+  const [created, setCreated] = useState(null);
+  const load = useCallback(() => apiList('/admin/vendor-applications', { query: { status, limit: 50 } }), [status]);
+  const applications = useResource(load, { items: [], meta: {} });
+  const action = useAction();
+
+  const act = async (request, success) => {
+    setBusy(true);
+    await action.run(request, success);
+    setBusy(false);
+    applications.reload();
+  };
+
+  const review = async (application, nextStatus) => {
+    const rejecting = nextStatus === 'rejected';
+    const note = await action.ask({
+      title: rejecting ? `Reject ${application.businessName}?` : `Mark ${application.businessName} as contacted?`,
+      label: rejecting ? 'Reason (only admins see this)' : 'Notes from your conversation (only admins see this)',
+      confirmLabel: rejecting ? 'Reject application' : 'Mark as contacted',
+      danger: rejecting,
+    });
+    if (note === null) return;
+    await act(
+      () => api.patch(`/admin/vendor-applications/${application.id}`, { status: nextStatus, note: note || undefined }),
+      rejecting ? 'Application rejected.' : 'Marked as contacted.',
+    );
+  };
+
+  const giveAccess = async (application, replacing) => {
+    const sure = await action.ask({
+      title: replacing
+        ? `Replace the password for ${application.businessName}?`
+        : `Create an account for ${application.businessName}?`,
+      message: replacing
+        ? 'The old temporary password will stop working. You will see the new one only once.'
+        : 'Speak to the applicant first. You will see a temporary password only once, and you must send it to them personally.',
+      confirmLabel: replacing ? 'Replace password' : 'Create account',
+    });
+    if (!sure) return;
+    await act(
+      async () => {
+        const path = replacing ? 'password' : 'account';
+        const result = await api.post(`/admin/vendor-applications/${application.id}/${path}`);
+        setCreated({ businessName: application.businessName, credentials: result.credentials });
+      },
+      replacing ? 'Temporary password replaced.' : 'Vendor account created.',
+    );
+  };
+
+  return (
+    <div className="stack">
+      <select
+        className="full-select"
+        value={status}
+        onChange={(e) => setStatus(e.target.value)}
+        aria-label="Application status"
+      >
+        {['new', 'contacted', 'account_created', 'rejected'].map((s) => (
+          <option key={s} value={s}>
+            {statusLabel(s)}
+          </option>
+        ))}
+      </select>
+      <Feedback action={action} resource={applications} />
+      {applications.loading ? (
+        <Loading />
+      ) : applications.data.items.length === 0 ? (
+        <Empty title="Nothing here">No applications with this status.</Empty>
+      ) : (
+        applications.data.items.map((a) => (
+          <div key={a.id} className="panel-box mb-0 application-card">
+            <div className="booking-head">
+              <div>
+                <h3>{a.businessName}</h3>
+                <p className="muted">
+                  {a.name} • Applied {shortDate(a.createdAt)}
+                </p>
+              </div>
+              <StatusPill status={a.status} />
+            </div>
+            <p className="small">
+              {a.vendorType.map(statusLabel).join(', ')} • {a.address}
+            </p>
+            {a.description && <p>{a.description}</p>}
+            {a.adminNote && (
+              <p className="small">
+                <strong>Admin note:</strong> {a.adminNote}
+              </p>
+            )}
+            <div className="action-row">
+              <a href={`tel:${a.phone}`} className="btn-outline">
+                <Phone size={14} /> {a.phone}
+              </a>
+              <a href={`mailto:${a.email}`} className="btn-outline">
+                <Mail size={14} /> {a.email}
+              </a>
+            </div>
+            {['new', 'contacted'].includes(a.status) && (
+              <div className="action-row">
+                <button type="button" className="btn-primary" disabled={busy} onClick={() => giveAccess(a, false)}>
+                  <UserPlus size={14} /> Create account
+                </button>
+                {a.status === 'new' && (
+                  <button type="button" className="btn-outline" disabled={busy} onClick={() => review(a, 'contacted')}>
+                    Mark as contacted
+                  </button>
+                )}
+                <button type="button" className="btn-danger-soft" disabled={busy} onClick={() => review(a, 'rejected')}>
+                  Reject
+                </button>
+              </div>
+            )}
+            {a.canReplacePassword && (
+              <div className="action-row">
+                <button type="button" className="btn-outline" disabled={busy} onClick={() => giveAccess(a, true)}>
+                  Replace temporary password
+                </button>
+              </div>
+            )}
+          </div>
+        ))
+      )}
+      {applications.data.meta.total > applications.data.items.length && (
+        <p className="muted">
+          Showing the newest {applications.data.items.length} of {applications.data.meta.total}.
+        </p>
+      )}
+      {created && <VendorCredentials {...created} onClose={() => setCreated(null)} />}
     </div>
   );
 }
@@ -1403,6 +1547,7 @@ function Payments() {
 
 const VIEWS = {
   reports: Reports,
+  applications: Applications,
   vendors: Vendors,
   listings: Listings,
   disputes: Disputes,
@@ -1418,13 +1563,14 @@ const VIEWS = {
 
 async function loadCounts() {
   const waiting = (endpoint, query) => apiList(endpoint, { query: { ...query, limit: 1 } }).then((r) => r.meta.total);
-  const [vendors, listings, disputes, payouts] = await Promise.all([
+  const [applications, vendors, listings, disputes, payouts] = await Promise.all([
+    waiting('/admin/vendor-applications', { status: 'new' }),
     waiting('/admin/vendors', { status: 'pending' }),
     waiting('/admin/listings', { status: 'pending_review' }),
     waiting('/admin/disputes', { status: 'open' }),
     waiting('/admin/payouts', { status: 'pending' }),
   ]);
-  return { vendors, listings, disputes, payouts };
+  return { applications, vendors, listings, disputes, payouts };
 }
 
 export default function AdminPage() {

@@ -5,6 +5,7 @@ import { useAuth } from './hooks/useAuth';
 import { useCart } from './hooks/useCart';
 import NotificationsBell from './components/NotificationsBell';
 import { Loading } from './components/Feedback';
+import { homeFor } from './utils/home';
 
 import LandingPage from './pages/LandingPage';
 import BrowsePage from './pages/BrowsePage';
@@ -15,6 +16,8 @@ const VendorDashboardPage = lazy(() => import('./pages/VendorDashboardPage'));
 const VendorOnboardingPage = lazy(() => import('./pages/VendorOnboardingPage'));
 const AdminPage = lazy(() => import('./pages/AdminPage'));
 import AuthPage from './pages/AuthPage';
+import NewPasswordPage from './pages/NewPasswordPage';
+import VendorApplyPage from './pages/VendorApplyPage';
 import ListingDetailPage from './pages/ListingDetailPage';
 import BookingsPage from './pages/BookingsPage';
 import QuotesPage from './pages/QuotesPage';
@@ -24,16 +27,14 @@ function ProtectedRoute({ allowedRoles, children }) {
   const { user, loading } = useAuth();
   if (!user && loading) return <Loading />;
   if (!user || !allowedRoles.includes(user.role)) {
-    return <Navigate to={`/auth?role=${allowedRoles[0]}`} replace />;
+    return <Navigate to="/auth" replace />;
   }
   return children;
 }
 
-const HOME_BY_ROLE = { customer: '/browse', vendor: '/vendor', admin: '/admin' };
-
 function HomeRoute() {
   const { user } = useAuth();
-  return user ? <Navigate to={HOME_BY_ROLE[user.role]} replace /> : <LandingPage />;
+  return user ? <Navigate to={homeFor(user)} replace /> : <LandingPage />;
 }
 
 const navClass = ({ isActive }) => `nav-link ${isActive ? 'active' : ''}`;
@@ -42,6 +43,7 @@ export default function App() {
   const { user, logout } = useAuth();
   const { count } = useCart();
   const navigate = useNavigate();
+  const mustChangePassword = Boolean(user?.mustChangePassword);
 
   return (
     <div>
@@ -52,39 +54,50 @@ export default function App() {
             <span className="brand-name">Utsav Rent</span>
           </Link>
 
-          <nav className="nav-links">
-            <NavLink to="/browse" className={navClass}>
-              <User size={15} /> Explore
-            </NavLink>
-            {(!user || user.role === 'customer') && (
-              <>
-                <NavLink to="/quotes" className={navClass}>
-                  <FileText size={15} /> Custom Quotes
-                </NavLink>
-                <NavLink to="/bookings" className={navClass}>
-                  <CalendarCheck size={15} /> My Bookings
-                </NavLink>
-              </>
-            )}
-            {(!user || user.role === 'vendor') && (
-              <NavLink to="/vendor" className={navClass}>
-                <Store size={15} /> Vendor Desk
+          {!mustChangePassword && (
+            <nav className="nav-links">
+              <NavLink to="/browse" className={navClass}>
+                <User size={15} /> Explore
               </NavLink>
-            )}
-            {user?.role === 'admin' && (
-              <NavLink to="/admin" className={navClass}>
-                <ShieldCheck size={15} /> Admin Panel
-              </NavLink>
-            )}
-          </nav>
+              {(!user || user.role === 'customer') && (
+                <>
+                  <NavLink to="/quotes" className={navClass}>
+                    <FileText size={15} /> Custom Quotes
+                  </NavLink>
+                  <NavLink to="/bookings" className={navClass}>
+                    <CalendarCheck size={15} /> My Bookings
+                  </NavLink>
+                </>
+              )}
+              {!user && (
+                <NavLink to="/become-a-vendor" className={navClass}>
+                  <Store size={15} /> Become a Vendor
+                </NavLink>
+              )}
+              {user?.role === 'vendor' && (
+                <NavLink to="/vendor" className={navClass}>
+                  <Store size={15} /> Vendor Desk
+                </NavLink>
+              )}
+              {user?.role === 'admin' && (
+                <NavLink to="/admin" className={navClass}>
+                  <ShieldCheck size={15} /> Admin Panel
+                </NavLink>
+              )}
+            </nav>
+          )}
 
           <div className="header-actions">
             {user ? (
               <>
-                <NotificationsBell />
-                <Link to="/profile" title="Profile and settings" className="user-chip">
-                  {user.name} ({user.role})
-                </Link>
+                {!mustChangePassword && (
+                  <>
+                    <NotificationsBell />
+                    <Link to="/profile" title="Profile and settings" className="user-chip">
+                      {user.name} ({user.role})
+                    </Link>
+                  </>
+                )}
                 <button
                   type="button"
                   onClick={async () => {
@@ -106,7 +119,7 @@ export default function App() {
               </Link>
             )}
 
-            {(!user || user.role === 'customer') && (
+            {!mustChangePassword && (!user || user.role === 'customer') && (
               <button type="button" onClick={() => navigate('/cart')} className="cart-button" title="View Cart">
                 <ShoppingCart size={18} />
                 {count > 0 && <span className="cart-badge">{count}</span>}
@@ -117,90 +130,95 @@ export default function App() {
       </header>
 
       <main className="main-container">
-        <Suspense fallback={<Loading />}>
-          <Routes>
-            <Route path="/" element={<HomeRoute />} />
-            <Route path="/browse" element={<BrowsePage />} />
-            <Route path="/terms" element={<TermsPage />} />
-            <Route path="/privacy" element={<PrivacyPage />} />
-            <Route path="/listings/:id" element={<ListingDetailPage />} />
-            <Route path="/vendors/:id" element={<VendorPublicPage />} />
-            <Route path="/auth" element={<AuthPage />} />
-            <Route
-              path="/quotes"
-              element={
-                <ProtectedRoute allowedRoles={['customer']}>
-                  <QuotesPage />
-                </ProtectedRoute>
-              }
-            />
-            <Route
-              path="/requirements/:id"
-              element={
-                <ProtectedRoute allowedRoles={['customer']}>
-                  <QuotesPage />
-                </ProtectedRoute>
-              }
-            />
-            <Route
-              path="/profile"
-              element={
-                <ProtectedRoute allowedRoles={['customer', 'vendor', 'admin']}>
-                  <ProfilePage />
-                </ProtectedRoute>
-              }
-            />
-            <Route
-              path="/bookings"
-              element={
-                <ProtectedRoute allowedRoles={['customer']}>
-                  <BookingsPage />
-                </ProtectedRoute>
-              }
-            />
-            <Route
-              path="/bookings/:id"
-              element={
-                <ProtectedRoute allowedRoles={['customer']}>
-                  <BookingsPage />
-                </ProtectedRoute>
-              }
-            />
-            <Route
-              path="/cart"
-              element={
-                <ProtectedRoute allowedRoles={['customer']}>
-                  <CartPage />
-                </ProtectedRoute>
-              }
-            />
-            <Route
-              path="/vendor/onboarding"
-              element={
-                <ProtectedRoute allowedRoles={['vendor', 'customer']}>
-                  <VendorOnboardingPage />
-                </ProtectedRoute>
-              }
-            />
-            <Route
-              path="/vendor/*"
-              element={
-                <ProtectedRoute allowedRoles={['vendor']}>
-                  <VendorDashboardPage />
-                </ProtectedRoute>
-              }
-            />
-            <Route
-              path="/admin/*"
-              element={
-                <ProtectedRoute allowedRoles={['admin']}>
-                  <AdminPage />
-                </ProtectedRoute>
-              }
-            />
-            <Route path="*" element={<Navigate to="/" replace />} />
-          </Routes>
-        </Suspense>
+        {mustChangePassword ? (
+          <NewPasswordPage />
+        ) : (
+          <Suspense fallback={<Loading />}>
+            <Routes>
+              <Route path="/" element={<HomeRoute />} />
+              <Route path="/browse" element={<BrowsePage />} />
+              <Route path="/terms" element={<TermsPage />} />
+              <Route path="/privacy" element={<PrivacyPage />} />
+              <Route path="/listings/:id" element={<ListingDetailPage />} />
+              <Route path="/vendors/:id" element={<VendorPublicPage />} />
+              <Route path="/auth" element={<AuthPage />} />
+              <Route path="/become-a-vendor" element={<VendorApplyPage />} />
+              <Route
+                path="/quotes"
+                element={
+                  <ProtectedRoute allowedRoles={['customer']}>
+                    <QuotesPage />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/requirements/:id"
+                element={
+                  <ProtectedRoute allowedRoles={['customer']}>
+                    <QuotesPage />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/profile"
+                element={
+                  <ProtectedRoute allowedRoles={['customer', 'vendor', 'admin']}>
+                    <ProfilePage />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/bookings"
+                element={
+                  <ProtectedRoute allowedRoles={['customer']}>
+                    <BookingsPage />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/bookings/:id"
+                element={
+                  <ProtectedRoute allowedRoles={['customer']}>
+                    <BookingsPage />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/cart"
+                element={
+                  <ProtectedRoute allowedRoles={['customer']}>
+                    <CartPage />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/vendor/onboarding"
+                element={
+                  <ProtectedRoute allowedRoles={['vendor']}>
+                    <VendorOnboardingPage />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/vendor/*"
+                element={
+                  <ProtectedRoute allowedRoles={['vendor']}>
+                    <VendorDashboardPage />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/admin/*"
+                element={
+                  <ProtectedRoute allowedRoles={['admin']}>
+                    <AdminPage />
+                  </ProtectedRoute>
+                }
+              />
+              <Route path="*" element={<Navigate to="/" replace />} />
+            </Routes>
+          </Suspense>
+        )}
       </main>
     </div>
   );

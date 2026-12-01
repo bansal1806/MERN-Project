@@ -2,7 +2,7 @@ import { Link } from 'react-router-dom';
 
 const LINKS = [
   { to: '/browse', label: 'Browse' },
-  { to: '/auth?role=vendor&mode=register', label: 'Become a vendor' },
+  { to: '/become-a-vendor', label: 'Become a vendor' },
   { to: '/terms', label: 'Terms' },
   { to: '/privacy', label: 'Privacy' },
 ];

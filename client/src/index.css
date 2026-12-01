@@ -1895,14 +1895,94 @@
     font-size: 0.85rem;
   }
 
-  .role-tabs {
-    margin-bottom: 1rem;
+  .auth-card {
+    max-width: 430px;
+    margin: 2rem auto;
+    padding: 2rem;
   }
 
-  .role-tabs button {
-    flex: 1;
+  .auth-intro {
+    margin-bottom: 1.25rem;
+    text-align: center;
+  }
+
+  .auth-links {
+    display: grid;
+    gap: 0.6rem;
+    margin-top: 1.25rem;
+    font-size: 0.85rem;
+    text-align: center;
+  }
+
+  .wide {
+    width: 100%;
     justify-content: center;
-    padding-inline: 0.4rem;
+    padding-block: 0.75rem;
+  }
+
+  .apply-page {
+    max-width: 720px;
+    margin-inline: auto;
+  }
+
+  .apply-steps {
+    padding-left: 1.25rem;
+    list-style: decimal;
+    line-height: 1.8;
+    color: var(--color-ink-soft);
+  }
+
+  .apply-hint {
+    margin-block: 0.85rem 0.5rem;
+  }
+
+  .apply-sent {
+    display: grid;
+    justify-items: center;
+    gap: 0.85rem;
+    max-width: 560px;
+    margin: 2rem auto;
+    padding: 2.5rem 1.5rem;
+    text-align: center;
+  }
+
+  .application-card {
+    display: grid;
+    gap: 0.6rem;
+    overflow-wrap: anywhere;
+  }
+
+  .application-card .action-row {
+    margin-top: 0;
+  }
+
+  .credentials {
+    display: grid;
+    gap: 0.2rem;
+    padding: 1rem;
+    border-radius: 0.75rem;
+    background-color: var(--color-marigold-100);
+    overflow-wrap: anywhere;
+  }
+
+  .credentials dt {
+    font-size: 0.8rem;
+    color: var(--color-ink-soft);
+  }
+
+  .credentials dd {
+    margin: 0 0 0.5rem;
+    font-weight: 700;
+    user-select: all;
+  }
+
+  .credentials dd:last-child {
+    margin-bottom: 0;
+  }
+
+  .credentials code {
+    font-size: 1.15rem;
+    letter-spacing: 0.04em;
   }
 
   body:has(.dashboard) :is(.header-container, .main-container) {
