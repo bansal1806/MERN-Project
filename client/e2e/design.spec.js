@@ -76,3 +76,26 @@ for (const visit of VISITS) {
     expect(problems, problems.join('\n')).toEqual([]);
   });
 }
+
+test('admin chart details are readable and never widen the page', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await login(page, 'admin@utsavrent.in', 'admin');
+  await page.setViewportSize({ width: 1280, height: 800 });
+  const chart = page.locator('.recharts-wrapper').first();
+  const details = chart.locator('.recharts-tooltip-wrapper');
+  await expect(chart).toBeVisible();
+  await expect(async () => {
+    await page.mouse.move(2, 2);
+    await chart.hover();
+    await expect(details).toBeVisible({ timeout: 1000 });
+  }).toPass();
+
+  const { violations } = await new AxeBuilder({ page }).include('.chart-box').withRules(['color-contrast']).analyze();
+  expect.soft(violations.flatMap((v) => v.nodes.map((n) => n.target.join(' ')))).toEqual([]);
+  await expect.soft(details).toContainText('₹');
+
+  await page.setViewportSize({ width: 375, height: 800 });
+  await expect
+    .poll(() => page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth))
+    .toBeLessThanOrEqual(0);
+});

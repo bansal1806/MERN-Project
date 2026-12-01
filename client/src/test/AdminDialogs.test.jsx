@@ -1,8 +1,10 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import AdminPage from '../pages/AdminPage';
 import { mockApi, renderPage } from './helpers';
+
+vi.mock('../services/socket', () => ({ connectSocket: () => ({ on() {}, off() {} }), disconnectSocket() {} }));
 
 const vendor = { id: 'v1', businessName: 'Shree Ram', vendorType: ['tent'], status: 'pending', userId: {} };
 const kyc = {

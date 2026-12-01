@@ -29,7 +29,7 @@ export default function Toasts({ toasts, onDismiss }) {
   return (
     <div
       role="status"
-      className="pointer-events-none fixed inset-x-4 bottom-4 z-100 flex flex-col gap-2 sm:left-auto sm:w-96"
+      className="pointer-events-none fixed inset-x-4 bottom-20 lg:bottom-4 z-100 flex flex-col gap-2 sm:left-auto sm:w-96"
     >
       {toasts.map((toast) => (
         <Toast key={toast.id} toast={toast} onDismiss={onDismiss} />
