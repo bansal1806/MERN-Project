@@ -54,7 +54,7 @@ Coupons in the seed data: `XMAS10` and `WELCOME200`.
 | Email | Nodemailer when SMTP is set |
 | Maps | OpenStreetMap Nominatim geocoding (cached) |
 | Docs and tests | Swagger UI, Jest + Supertest + mongodb-memory-server, ESLint + Prettier, GitHub Actions |
-| Frontend | React + Vite, Tailwind CSS with shared design tokens, and self-hosted Fraunces and Inter fonts |
+| Frontend | React + Vite, Tailwind CSS with shared design tokens, and self-hosted Fraunces, Inter and Yatra One fonts |
 
 ## Advanced features
 

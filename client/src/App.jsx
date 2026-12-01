@@ -48,8 +48,8 @@ export default function App() {
       <header className="app-header">
         <div className="header-container">
           <Link to="/" className="brand-group">
-            <img src="/logo.png" alt="Utsav Rent Logo" className="brand-logo-img" />
-            <span className="brand-name">UTSAV RENT</span>
+            <img src="/logo.png" alt="Utsav Rent home" className="brand-logo-img" />
+            <span className="brand-name">Utsav Rent</span>
           </Link>
 
           <nav className="nav-links">
@@ -99,7 +99,10 @@ export default function App() {
               </>
             ) : (
               <Link to="/auth" className="btn-primary login-link">
-                <LogIn size={14} /> Login / Register
+                <LogIn size={14} />
+                <span>
+                  Login<span className="login-extra"> / Register</span>
+                </span>
               </Link>
             )}
 
