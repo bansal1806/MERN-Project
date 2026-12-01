@@ -27,7 +27,8 @@ async function authenticate(socket, next) {
     if (!ticket && !token) return next(new Error('UNAUTHENTICATED'));
     const payload = ticket ? verifySocketTicket(ticket) : verifyAccessToken(token);
     const user = await User.findById(payload.sub);
-    if (!user || user.isBlocked || user.status === 'deleted') return next(new Error('UNAUTHENTICATED'));
+    if (!user || user.isBlocked || user.status === 'deleted' || user.mustChangePassword)
+      return next(new Error('UNAUTHENTICATED'));
     socket.data.user = user;
     next();
   } catch {

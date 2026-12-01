@@ -22,6 +22,7 @@ import {
   Setting,
   User,
   Vendor,
+  VendorApplication,
   WebhookEvent,
 } from '../src/models/index.js';
 import { priceBooking } from '../src/services/pricing.js';
@@ -240,6 +241,7 @@ async function seed() {
       Setting,
       User,
       Vendor,
+      VendorApplication,
       WebhookEvent,
     ].map((m) => m.deleteMany({})),
   );
@@ -626,6 +628,17 @@ async function seed() {
       { by: 'vendor', amount: rupees(65000), message: '65k is our best price with the operator' },
     ],
     status: 'countered',
+  });
+
+  await VendorApplication.create({
+    name: 'Meera Saini',
+    businessName: 'Saini Flower House',
+    email: 'meera@example.com',
+    phone: '+919000000008',
+    vendorType: ['decor', 'decorator'],
+    address: 'Chandpole Bazaar, Jaipur',
+    description: 'Fresh flower decoration for weddings and pujas.',
+    consentAt: now,
   });
 
   console.log(`\nSeed complete. Password for every account: ${DEMO_PASSWORD}`);

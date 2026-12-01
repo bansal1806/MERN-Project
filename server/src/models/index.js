@@ -1,6 +1,7 @@
 export { User, ROLES } from './User.js';
 export { RefreshToken } from './RefreshToken.js';
 export { Vendor, VENDOR_TYPES, VENDOR_STATUSES, KYC_KINDS, kycProblems, requiredKycKinds } from './Vendor.js';
+export { VendorApplication, APPLICATION_STATUSES, OPEN_APPLICATION_STATUSES } from './VendorApplication.js';
 export { Category } from './Category.js';
 export { Listing, LISTING_STATUSES, PRICE_UNITS } from './Listing.js';
 export { AvailabilityBlock } from './AvailabilityBlock.js';

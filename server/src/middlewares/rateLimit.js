@@ -36,6 +36,14 @@ export const loginLimiter = limiter({
   message: `Too many login attempts, try again in ${settings.loginWindowMin} minutes`,
 });
 
+export const applicationLimiter = limiter({
+  windowMs: 60 * MINUTE,
+  limit: 10,
+  code: 'RATE_LIMITED',
+  message: 'Too many applications from this network, try again later',
+  skipInTests: true,
+});
+
 export const registerLimiter = limiter({
   windowMs: 60 * MINUTE,
   limit: 20,

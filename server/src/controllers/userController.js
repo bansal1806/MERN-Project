@@ -1,4 +1,4 @@
-import { Booking, Listing, User, Vendor } from '../models/index.js';
+import { Booking, Listing, User, Vendor, VendorApplication } from '../models/index.js';
 import { AppError } from '../utils/AppError.js';
 import { ok } from '../utils/respond.js';
 import { randomId } from '../utils/crypto.js';
@@ -31,6 +31,7 @@ export async function changePassword(req, res) {
     throw new AppError(401, 'INVALID_CREDENTIALS', 'Your current password is incorrect');
   }
   user.passwordHash = await hashPassword(req.body.newPassword);
+  user.mustChangePassword = false;
   await user.save();
   await revokeAllForUser(user._id);
   await startSession(res, user);
@@ -58,6 +59,8 @@ export async function deleteMe(req, res) {
       { status: 'paused' },
     );
   }
+
+  await VendorApplication.deleteMany({ userId: user._id });
 
   user.name = 'Deleted user';
   user.email = `deleted-${user.id}@deleted.utsavrent.in`;

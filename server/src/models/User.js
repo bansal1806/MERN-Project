@@ -33,6 +33,7 @@ const userSchema = new mongoose.Schema(
     creditBalance: { type: Number, default: 0, min: 0 },
     isBlocked: { type: Boolean, default: false },
     status: { type: String, enum: ['active', 'deleted'], default: 'active' },
+    mustChangePassword: { type: Boolean, default: false },
     consentAt: Date,
     deletionRequestedAt: Date,
   },

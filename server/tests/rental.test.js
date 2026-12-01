@@ -1,4 +1,4 @@
-import { day, login, pay, register, startTestServer } from './helpers.js';
+import { createAccount, day, pay, register, startTestServer } from './helpers.js';
 
 let ctx;
 let api;
@@ -32,11 +32,9 @@ beforeAll(async () => {
   ctx = await startTestServer();
   api = ctx.api;
 
-  s.admin = (
-    await register(api, { name: 'Admin', email: 'admin@test.in', role: 'admin', adminCode: 'test-admin-code' })
-  ).cookies;
+  s.admin = (await createAccount(ctx, { name: 'Admin', email: 'admin@test.in', role: 'admin' })).cookies;
   s.vendor = (
-    await register(api, { name: 'Ramesh', email: 'ramesh@test.in', role: 'vendor', businessName: 'Test Decor' })
+    await createAccount(ctx, { name: 'Ramesh', email: 'ramesh@test.in', role: 'vendor', businessName: 'Test Decor' })
   ).cookies;
   s.customer = (await register(api, { name: 'Priya', email: 'priya@test.in', phone: '9000000103' })).cookies;
   s.other = (await register(api, { name: 'Rohit', email: 'rohit@test.in' })).cookies;
@@ -95,31 +93,6 @@ describe('vendor onboarding', () => {
       .send({ status: 'approved' })
       .expect(200);
     await api.get('/api/v1/vendor/listings').set('Cookie', s.vendor).expect(200);
-  });
-
-  test('a customer who applies becomes a vendor on approval', async () => {
-    const { cookies } = await register(api, { name: 'Suresh', email: 'suresh@test.in' });
-    const applied = await api
-      .post('/api/v1/vendors/apply')
-      .set('Cookie', cookies)
-      .send({
-        businessName: 'Suresh Tents',
-        vendorType: ['tent'],
-        address: 'Sodala, Jaipur',
-        location: { lng: 75.77, lat: 26.9 },
-        kycDocs: KYC,
-        payout: { bankLast4: '1234' },
-      })
-      .expect(201);
-    await verifyAll(applied.body.data.id);
-    await api
-      .patch(`/api/v1/admin/vendors/${applied.body.data.id}/status`)
-      .set('Cookie', s.admin)
-      .send({ status: 'approved' })
-      .expect(200);
-    const relog = await login(api, { email: 'suresh@test.in', password: 'secret123', role: 'vendor' });
-    expect(relog.res.status).toBe(200);
-    expect(relog.user.vendorStatus).toBe('approved');
   });
 });
 

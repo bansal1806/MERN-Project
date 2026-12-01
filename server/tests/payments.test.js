@@ -1,4 +1,4 @@
-import { day, pay, register, startTestServer } from './helpers.js';
+import { createAccount, day, pay, register, startTestServer } from './helpers.js';
 
 let ctx;
 let api;
@@ -40,10 +40,8 @@ beforeAll(async () => {
   gw = await import('../src/services/gateway.js');
   const { Category, Listing, Vendor } = ctx.models;
 
-  s.admin = (
-    await register(api, { name: 'Admin', email: 'admin@pay.in', role: 'admin', adminCode: 'test-admin-code' })
-  ).cookies;
-  const vendor = await register(api, {
+  s.admin = (await createAccount(ctx, { name: 'Admin', email: 'admin@pay.in', role: 'admin' })).cookies;
+  const vendor = await createAccount(ctx, {
     name: 'Ramesh',
     email: 'ramesh@pay.in',
     role: 'vendor',

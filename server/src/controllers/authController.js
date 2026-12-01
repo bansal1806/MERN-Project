@@ -1,8 +1,6 @@
-import { env } from '../config/env.js';
 import { User, Vendor } from '../models/index.js';
 import { AppError } from '../utils/AppError.js';
 import { ok } from '../utils/respond.js';
-import { safeEqual } from '../utils/crypto.js';
 import { hashPassword, verifyPassword } from '../utils/password.js';
 import {
   REFRESH_COOKIE,
@@ -27,6 +25,7 @@ async function publicUser(user) {
     email: user.email,
     phone: user.phone,
     role: user.role,
+    mustChangePassword: user.mustChangePassword,
   };
   const vendor = await Vendor.findOne({ userId: user._id }).select('status businessName');
   if (vendor) {
@@ -43,12 +42,8 @@ async function respondWithSession(res, user, status = 200) {
 }
 
 export async function register(req, res) {
-  const { name, email, password, phone, role, businessName, adminCode } = req.body;
+  const { name, email, password, phone } = req.body;
 
-  if (role === 'admin') {
-    const allowed = env.ADMIN_SIGNUP_CODE && adminCode && safeEqual(adminCode, env.ADMIN_SIGNUP_CODE);
-    if (!allowed) throw new AppError(403, 'ADMIN_CODE_INVALID', 'Invalid admin code');
-  }
   if (await User.exists({ email })) {
     throw new AppError(409, 'EMAIL_TAKEN', 'An account with this email already exists. Please log in');
   }
@@ -58,24 +53,20 @@ export async function register(req, res) {
     email,
     phone,
     passwordHash: await hashPassword(password),
-    role,
+    role: 'customer',
     consentAt: new Date(),
   });
-  if (role === 'vendor') await Vendor.create({ userId: user._id, businessName, status: 'pending' });
 
   await respondWithSession(res, user, 201);
 }
 
 export async function login(req, res) {
-  const { email, password, role } = req.body;
+  const { email, password } = req.body;
   const user = await User.findOne({ email }).select('+passwordHash');
   if (!user || !(await verifyPassword(password, user.passwordHash))) {
     throw new AppError(401, 'INVALID_CREDENTIALS', 'Incorrect email or password');
   }
   assertActive(user);
-  if (user.role !== role) {
-    throw new AppError(403, 'ROLE_MISMATCH', `This account is registered as a ${user.role}, not a ${role}`);
-  }
 
   await respondWithSession(res, user);
 }

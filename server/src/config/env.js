@@ -19,7 +19,6 @@ const envSchema = z
     ACCESS_TOKEN_TTL_MIN: z.coerce.number().int().min(1).default(15),
     REFRESH_TOKEN_DAYS: z.coerce.number().int().min(1).default(7),
     BCRYPT_ROUNDS: z.coerce.number().int().min(4).max(15).default(12),
-    ADMIN_SIGNUP_CODE: optional(z.string().min(8, 'ADMIN_SIGNUP_CODE must be at least 8 characters')),
     RAZORPAY_KEY_ID: optional(z.string().startsWith('rzp_', 'RAZORPAY_KEY_ID should start with rzp_')),
     RAZORPAY_KEY_SECRET: optional(z.string().min(8)),
     RAZORPAY_WEBHOOK_SECRET: optional(z.string().min(8)),

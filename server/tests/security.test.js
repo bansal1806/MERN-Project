@@ -1,6 +1,6 @@
 import http from 'node:http';
 import { io as connect } from 'socket.io-client';
-import { bookAndPay, day, login, makeMarket, register, startTestServer } from './helpers.js';
+import { createAccount, bookAndPay, day, login, makeMarket, register, startTestServer } from './helpers.js';
 
 let ctx;
 let api;
@@ -212,7 +212,7 @@ describe('vendor calendar', () => {
     expect(res.body.data.days[0]).toMatchObject({ blocked: 2, free: 8 });
     expect(res.body.data.blocks[0].reason).toBe('Maintenance');
 
-    const stranger = await register(api, {
+    const stranger = await createAccount(ctx, {
       name: 'Other',
       email: 'othervendor@t.in',
       role: 'vendor',
