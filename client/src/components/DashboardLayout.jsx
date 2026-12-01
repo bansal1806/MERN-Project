@@ -95,7 +95,7 @@ export default function DashboardLayout({
 
   const marketplaceLink = (
     <Link
-      to="/"
+      to="/browse"
       onClick={onNavigate}
       className="flex min-h-11 items-center gap-3 rounded-lg px-3 text-sm font-medium text-ink-soft hover:bg-sand-100"
     >

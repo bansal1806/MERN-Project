@@ -94,7 +94,7 @@ test('a new vendor registers, applies with KYC, gets approved and lists an item 
   await expect(page.getByText(/Listing active/)).toBeVisible();
 
   await logout(page);
-  await page.goto('/');
+  await page.goto('/browse');
   await page.getByLabel('Search listings').fill(String(stamp));
   await page.getByRole('link', { name: listingTitle }).first().click();
   await expect(page.getByText('10+ units: ₹399/day')).toBeVisible();

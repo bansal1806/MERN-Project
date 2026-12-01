@@ -21,7 +21,7 @@ export default function VendorPublicPage() {
 
   return (
     <div className="stack" style={{ maxWidth: '1000px', margin: '0 auto' }}>
-      <Link to="/" className="back-link">
+      <Link to="/browse" className="back-link">
         <ArrowLeft size={15} /> Back to Catalog
       </Link>
 

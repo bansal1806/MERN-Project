@@ -6,7 +6,9 @@ import { useCart } from './hooks/useCart';
 import NotificationsBell from './components/NotificationsBell';
 import { Loading } from './components/Feedback';
 
-import HomePage from './pages/HomePage';
+import LandingPage from './pages/LandingPage';
+import BrowsePage from './pages/BrowsePage';
+import { PrivacyPage, TermsPage } from './pages/LegalPage';
 import CartPage from './pages/CartPage';
 import ProfilePage from './pages/ProfilePage';
 const VendorDashboardPage = lazy(() => import('./pages/VendorDashboardPage'));
@@ -19,11 +21,19 @@ import QuotesPage from './pages/QuotesPage';
 import VendorPublicPage from './pages/VendorPublicPage';
 
 function ProtectedRoute({ allowedRoles, children }) {
-  const { user } = useAuth();
+  const { user, loading } = useAuth();
+  if (!user && loading) return <Loading />;
   if (!user || !allowedRoles.includes(user.role)) {
     return <Navigate to={`/auth?role=${allowedRoles[0]}`} replace />;
   }
   return children;
+}
+
+const HOME_BY_ROLE = { customer: '/browse', vendor: '/vendor', admin: '/admin' };
+
+function HomeRoute() {
+  const { user } = useAuth();
+  return user ? <Navigate to={HOME_BY_ROLE[user.role]} replace /> : <LandingPage />;
 }
 
 const navClass = ({ isActive }) => `nav-link ${isActive ? 'active' : ''}`;
@@ -43,7 +53,7 @@ export default function App() {
           </Link>
 
           <nav className="nav-links">
-            <NavLink to="/" end className={navClass}>
+            <NavLink to="/browse" className={navClass}>
               <User size={15} /> Explore
             </NavLink>
             {(!user || user.role === 'customer') && (
@@ -79,7 +89,7 @@ export default function App() {
                   type="button"
                   onClick={async () => {
                     await logout();
-                    navigate('/auth');
+                    window.location.assign('/');
                   }}
                   className="cart-button logout-button"
                   title="Logout"
@@ -106,7 +116,10 @@ export default function App() {
       <main className="main-container">
         <Suspense fallback={<Loading />}>
           <Routes>
-            <Route path="/" element={<HomePage />} />
+            <Route path="/" element={<HomeRoute />} />
+            <Route path="/browse" element={<BrowsePage />} />
+            <Route path="/terms" element={<TermsPage />} />
+            <Route path="/privacy" element={<PrivacyPage />} />
             <Route path="/listings/:id" element={<ListingDetailPage />} />
             <Route path="/vendors/:id" element={<VendorPublicPage />} />
             <Route path="/auth" element={<AuthPage />} />

@@ -59,7 +59,7 @@ export default function ListingDetailPage() {
 
   return (
     <div style={{ maxWidth: '960px', margin: '0 auto' }}>
-      <Link to="/" className="back-link">
+      <Link to="/browse" className="back-link">
         <ArrowLeft size={15} /> Back to Catalog
       </Link>
 

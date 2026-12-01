@@ -6,11 +6,11 @@ const WIDTHS = [320, 375, 768, 1280];
 const MAIN_BUTTONS = '.btn-primary, .btn-dark, .btn-outline, .btn-danger, .btn-danger-soft';
 
 const VISITS = [
-  { name: 'visitor', pages: ['/', '/auth'] },
+  { name: 'visitor', pages: ['/', '/browse', '/auth', '/auth?role=vendor&mode=register', '/terms', '/privacy'] },
   {
     name: 'customer',
     email: 'aarav@utsavrent.in',
-    pages: ['/', '/cart', '/bookings', '/quotes', '/profile'],
+    pages: ['/browse', '/cart', '/bookings', '/quotes', '/profile'],
   },
   {
     name: 'vendor',
@@ -31,7 +31,7 @@ for (const visit of VISITS) {
     if (visit.email) await login(page, visit.email, visit.name);
 
     if (visit.name === 'customer') {
-      await page.goto('/');
+      await page.goto('/browse');
       await page.getByRole('button', { name: 'Add to Cart' }).first().click();
     }
 
