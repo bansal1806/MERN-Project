@@ -433,10 +433,7 @@
   }
 
   .site-footer-name {
-    font-family: var(--font-display);
-    font-size: 1.5rem;
-    font-weight: 600;
-    color: var(--color-on-dark);
+    font-size: 2rem;
   }
 
   .site-footer ul {
@@ -511,7 +508,20 @@
   }
 
   @media (max-width: 430px) {
+    body:has(.landing) :is(.brand-group, .header-actions) {
+      gap: 0.4rem;
+    }
+
     body:has(.landing) .brand-name {
+      font-size: 1.25rem;
+    }
+
+    body:has(.landing) .login-link {
+      padding-inline: 0.75rem;
+      white-space: nowrap;
+    }
+
+    body:has(.landing) .login-extra {
       display: none;
     }
   }

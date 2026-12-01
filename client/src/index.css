@@ -1,10 +1,12 @@
 @import 'tailwindcss';
 @import '@fontsource-variable/inter';
 @import '@fontsource-variable/fraunces';
+@import '@fontsource/yatra-one/latin-400.css';
 @import './landing.css';
 
 @theme {
   --font-sans: 'Inter Variable', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-brand: 'Yatra One', 'Fraunces Variable', Georgia, serif;
   --font-display: 'Fraunces Variable', Georgia, 'Times New Roman', serif;
 
   --color-ivory: #fbf6ec;
@@ -568,10 +570,17 @@
     border-radius: 0.35rem;
   }
 
-  .brand-name {
+  .brand-name,
+  .site-footer-name {
+    font-family: var(--font-brand);
+    font-weight: 400;
+    line-height: 1.2;
+    white-space: nowrap;
     color: var(--color-on-dark);
-    font-weight: 800;
-    font-size: 1.1rem;
+  }
+
+  .brand-name {
+    font-size: 1.5rem;
   }
 
   .header-actions {

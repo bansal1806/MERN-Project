@@ -23,6 +23,21 @@ test('visitors see the courtyard being decorated as they scroll', async ({ page 
   await expect(scene).toHaveAttribute('data-step', '4');
 });
 
+test('the brand name and login button fit on small phones', async ({ page }) => {
+  for (const width of [320, 360, 375]) {
+    await page.setViewportSize({ width, height: 700 });
+    await page.goto('/');
+    const name = page.locator('.brand-name');
+    const loginButton = page.getByRole('banner').getByRole('link', { name: 'Login', exact: true });
+    await expect(name).toHaveText('Utsav Rent');
+    await expect(name).toBeInViewport({ ratio: 1 });
+    await expect(page.getByTitle('View Cart')).toBeInViewport({ ratio: 1 });
+    await expect.poll(() => page.evaluate(() => document.fonts.check('24px "Yatra One"'))).toBe(true);
+    const nameBox = await name.boundingBox();
+    expect(nameBox.x + nameBox.width).toBeLessThan((await loginButton.boundingBox()).x);
+  }
+});
+
 test('people who prefer less motion see the finished courtyard straight away', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.goto('/');
