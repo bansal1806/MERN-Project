@@ -1,6 +1,6 @@
 import { lazy, Suspense } from 'react';
 import { Routes, Route, NavLink, Link, useNavigate, Navigate } from 'react-router-dom';
-import { ShoppingCart, User, Store, ShieldCheck, LogIn, LogOut, CalendarCheck, FileText } from 'lucide-react';
+import { ShoppingCart, Compass, Store, ShieldCheck, LogIn, LogOut, CalendarCheck, FileText } from 'lucide-react';
 import { useAuth } from './hooks/useAuth';
 import { useCart } from './hooks/useCart';
 import NotificationsBell from './components/NotificationsBell';
@@ -57,7 +57,7 @@ export default function App() {
           {!mustChangePassword && (
             <nav className="nav-links">
               <NavLink to="/browse" className={navClass}>
-                <User size={15} /> Explore
+                <Compass size={15} /> Explore
               </NavLink>
               {(!user || user.role === 'customer') && (
                 <>
