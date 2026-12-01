@@ -107,7 +107,7 @@ export default function DashboardLayout({
     <div className="dashboard grid grid-cols-[minmax(0,1fr)] gap-8 pb-20 lg:grid-cols-[15.5rem_minmax(0,1fr)] lg:pb-0">
       <aside
         ref={sidebarRef}
-        className="sticky top-20 hidden max-h-[calc(100dvh-6rem)] self-start overflow-y-auto rounded-2xl border border-line bg-surface p-3 shadow-soft lg:block"
+        className="sticky top-22 hidden max-h-[calc(100dvh-6.5rem)] self-start overflow-y-auto rounded-2xl border border-line bg-surface p-3 shadow-soft lg:block"
       >
         <div className="mb-3 border-b border-line px-3 pt-1 pb-3">{identity}</div>
         <nav aria-label={`${name} menu`}>{links}</nav>

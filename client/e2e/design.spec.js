@@ -2,7 +2,7 @@ import AxeBuilder from '@axe-core/playwright';
 import { test, expect } from '@playwright/test';
 import { login } from './helpers';
 
-const WIDTHS = [320, 375, 768, 1280];
+const WIDTHS = [320, 375, 768, 861, 1280];
 const MAIN_BUTTONS = '.btn-primary, .btn-dark, .btn-outline, .btn-danger, .btn-danger-soft';
 
 const VISITS = [
@@ -27,6 +27,21 @@ const VISITS = [
   },
 ];
 
+function headerProblems(header) {
+  const items = [...header.querySelectorAll('.brand-group, .nav-links, .header-actions > *')]
+    .map((item) => ({ name: item.className || item.tagName, box: item.getBoundingClientRect() }))
+    .filter(({ box }) => box.width > 0);
+  const cutOff = items.filter(({ box }) => box.left < 0 || box.right > window.innerWidth + 1);
+  const overlaps = items.filter(({ box: a }, i) =>
+    items
+      .slice(i + 1)
+      .some(
+        ({ box: b }) => a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 1 && b.top < a.bottom - 1,
+      ),
+  );
+  return [...cutOff.map(({ name }) => `${name} is cut off`), ...overlaps.map(({ name }) => `${name} overlaps`)];
+}
+
 for (const visit of VISITS) {
   test(`${visit.name} pages fit every screen size and are accessible`, async ({ page }) => {
     test.setTimeout(180000);
@@ -50,6 +65,9 @@ for (const visit of VISITS) {
         await page.waitForTimeout(150);
         const extra = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
         if (extra > 0) problems.push(`${path} at ${width}px scrolls sideways by ${extra}px`);
+
+        const header = await page.locator('.app-header').evaluate(headerProblems);
+        problems.push(...header.map((problem) => `${path} header at ${width}px: ${problem}`));
 
         if (width === 375) {
           const short = await page

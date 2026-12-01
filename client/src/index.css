@@ -181,11 +181,25 @@
 @layer components {
   .app-header {
     background-color: var(--color-maroon-900);
+    background-image:
+      radial-gradient(ellipse 50% 130% at 50% 0%, rgba(242, 163, 27, 0.13), transparent 75%),
+      linear-gradient(180deg, var(--color-maroon-800), var(--color-maroon-900) 85%);
     color: var(--color-on-dark);
-    border-bottom: 1px solid var(--color-maroon-800);
+    border-bottom: 1px solid var(--color-marigold-500);
     position: sticky;
     top: 0;
     z-index: 50;
+  }
+
+  .app-header::after {
+    content: '';
+    position: absolute;
+    inset: 100% 0 auto;
+    height: 14px;
+    background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='28' height='14'%3E%3Cpath d='M0 0Q14 15 28 0Z' fill='%234a0d1d'/%3E%3Cpath d='M0 .5Q14 15.5 28 .5' fill='none' stroke='%23f2a31b' stroke-width='1.2'/%3E%3Ccircle cx='14' cy='11' r='2' fill='%23f8c455'/%3E%3C/svg%3E")
+      50% 0 / 28px 14px repeat-x;
+    filter: drop-shadow(0 3px 3px rgba(58, 12, 24, 0.18));
+    pointer-events: none;
   }
 
   .header-container {
@@ -229,42 +243,90 @@
 
   .nav-links {
     display: flex;
-    background-color: var(--color-maroon-800);
-    padding: 0.25rem;
-    border-radius: 0.5rem;
-    border: 1px solid var(--color-maroon-700);
-    gap: 0.25rem;
+    gap: 0.35rem;
   }
 
   .nav-link {
-    padding: 0.4rem 0.75rem;
-    border-radius: 0.375rem;
+    position: relative;
+    padding: 0.6rem 0.8rem 0.7rem;
+    border-radius: 0.5rem;
     display: flex;
     align-items: center;
-    gap: 0.375rem;
+    gap: 0.45rem;
     color: var(--color-on-dark-soft);
-    font-size: 0.85rem;
+    font-size: 0.9rem;
     text-decoration: none;
+    white-space: nowrap;
     font-weight: 500;
+    transition: color 180ms ease;
+  }
+
+  .nav-link svg {
+    color: var(--color-marigold-300);
+  }
+
+  .nav-link::before,
+  .nav-link::after {
+    content: '';
+    position: absolute;
+    left: 50%;
+    opacity: 0;
+    transition:
+      opacity 180ms ease,
+      transform 220ms ease;
+  }
+
+  .nav-link::before {
+    bottom: 0.15rem;
+    width: 0.4rem;
+    height: 0.4rem;
+    background-color: var(--color-marigold-300);
+    transform: translateX(-50%) rotate(45deg) scale(0);
+  }
+
+  .nav-link::after {
+    bottom: 0.3rem;
+    width: calc(100% - 1.2rem);
+    height: 1.5px;
+    background: linear-gradient(90deg, transparent, var(--color-marigold-500), transparent);
+    transform: translateX(-50%) scaleX(0.3);
   }
 
   .nav-link:hover,
   .nav-link.active {
-    color: var(--color-on-dark);
-    background-color: var(--color-maroon-700);
+    color: var(--color-marigold-300);
+  }
+
+  .nav-link:hover::after,
+  .nav-link.active::after {
+    opacity: 1;
+    transform: translateX(-50%) scaleX(1);
+  }
+
+  .nav-link.active::before {
+    opacity: 1;
+    transform: translateX(-50%) rotate(45deg) scale(1);
   }
 
   .cart-button {
     position: relative;
     padding: 0.5rem;
-    background-color: var(--color-maroon-800);
-    border: 1px solid var(--color-maroon-700);
+    background-color: rgba(255, 253, 249, 0.06);
+    border: 1px solid rgba(248, 196, 85, 0.45);
+    transition:
+      background-color 180ms ease,
+      border-color 180ms ease;
     border-radius: 9999px;
     cursor: pointer;
     color: var(--color-on-dark);
     display: flex;
     align-items: center;
     justify-content: center;
+  }
+
+  .app-header :is(.cart-button, .user-chip):hover {
+    background-color: rgba(248, 196, 85, 0.16);
+    border-color: var(--color-marigold-300);
   }
 
   .cart-badge {
@@ -565,6 +627,7 @@
   }
 
   .brand-logo-img {
+    filter: drop-shadow(0 0 6px rgba(248, 196, 85, 0.55));
     height: 2.2rem;
     width: auto;
     border-radius: 0.35rem;
@@ -592,11 +655,15 @@
   .user-chip {
     font-size: 0.8rem;
     color: var(--color-on-dark-soft);
-    background-color: var(--color-maroon-800);
-    border: 1px solid var(--color-maroon-700);
+    background-color: rgba(255, 253, 249, 0.06);
+    border: 1px solid rgba(248, 196, 85, 0.45);
     padding: 0.3rem 0.65rem;
     border-radius: 9999px;
     text-decoration: none;
+    max-width: 14rem;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   .logout-button,
@@ -616,10 +683,16 @@
   }
 
   .login-link {
+    border-radius: 9999px;
+    background-image: linear-gradient(180deg, var(--color-marigold-300), var(--color-marigold-500));
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.45),
+      0 2px 10px rgba(242, 163, 27, 0.25);
     color: var(--color-ink);
     font-weight: 700;
     font-size: 0.85rem;
     text-decoration: none;
+    white-space: nowrap;
   }
 
   .btn-outline {
@@ -1234,7 +1307,7 @@
 
   .sticky-summary {
     position: sticky;
-    top: 5rem;
+    top: 5.5rem;
   }
 
   .cart-dates {
@@ -1596,7 +1669,72 @@
     .nav-links {
       order: 3;
       width: 100%;
+      padding-right: 2rem;
       overflow-x: auto;
+      scrollbar-width: none;
+      mask-image: linear-gradient(90deg, black calc(100% - 2.5rem), transparent);
+    }
+  }
+
+  @media (min-width: 861px) and (max-width: 1120px) {
+    .nav-links {
+      gap: 0;
+    }
+
+    .nav-link {
+      padding-inline: 0.55rem;
+      font-size: 0.85rem;
+    }
+
+    .nav-link svg,
+    .login-extra {
+      display: none;
+    }
+
+    .user-chip {
+      max-width: 8rem;
+    }
+  }
+
+  @media (min-width: 361px) and (max-width: 860px) {
+    .app-header .cart-button {
+      min-width: 2.75rem;
+    }
+  }
+
+  @media (max-width: 430px) {
+    .header-container {
+      gap: 0.5rem;
+    }
+
+    .brand-group {
+      gap: 0.4rem;
+    }
+
+    .header-actions {
+      min-width: 0;
+      gap: 0.4rem;
+    }
+
+    .header-actions > :not(.user-chip) {
+      flex-shrink: 0;
+    }
+
+    .brand-name {
+      font-size: 1.25rem;
+    }
+
+    .login-link {
+      padding-inline: 0.75rem;
+    }
+
+    .login-extra {
+      display: none;
+    }
+
+    .user-chip {
+      min-width: 0;
+      max-width: 8rem;
     }
   }
 
@@ -1990,7 +2128,7 @@
   }
 
   html:has(.dashboard) {
-    scroll-padding-block: 5rem 6rem;
+    scroll-padding-block: 5.5rem 6rem;
   }
 
   .dashboard-menu {
