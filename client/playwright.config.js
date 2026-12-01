@@ -1,7 +1,7 @@
 import { defineConfig, devices } from '@playwright/test';
 
 const API_PORT = 5055;
-const CLIENT_PORT = 5173;
+const CLIENT_PORT = Number(process.env.E2E_CLIENT_PORT ?? 5173);
 
 export default defineConfig({
   testDir: './e2e',
@@ -20,6 +20,7 @@ export default defineConfig({
   webServer: [
     {
       command: 'npm --prefix ../server run e2e:server',
+      env: { E2E_CLIENT_URL: `http://localhost:${CLIENT_PORT}` },
       url: `http://localhost:${API_PORT}/api/v1/health`,
       timeout: 180000,
       reuseExistingServer: !process.env.CI,

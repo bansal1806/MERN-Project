@@ -3,9 +3,10 @@ import { useNavigate } from 'react-router-dom';
 import { User, MapPin, Building2, Trash2, Plus, KeyRound, Wallet } from 'lucide-react';
 import { useAuth } from '../hooks/useAuth';
 import { useResource } from '../hooks/useResource';
+import { useUi } from '../hooks/useUi';
 import { api } from '../services/api';
 import { rupees } from '../utils/format';
-import { ErrorBanner, Loading, SuccessBanner } from '../components/Feedback';
+import { ErrorBanner, Loading } from '../components/Feedback';
 import AddressSearch from '../components/AddressSearch';
 import PhotoUploader from '../components/PhotoUploader';
 
@@ -18,7 +19,7 @@ function ProfileForm({ me, onSaved }) {
   });
   const [avatar, setAvatar] = useState(me.avatarUrl ? [{ url: me.avatarUrl }] : []);
   const [error, setError] = useState(null);
-  const [done, setDone] = useState('');
+  const { toast } = useUi();
 
   const save = async (e) => {
     e.preventDefault();
@@ -29,7 +30,7 @@ function ProfileForm({ me, onSaved }) {
         ...(form.phone ? { phone: form.phone } : {}),
         ...(avatar[0]?.url ? { avatarUrl: avatar[0].url } : {}),
       });
-      setDone('Profile updated');
+      toast('Profile updated');
       onSaved();
     } catch (err) {
       setError(err);
@@ -37,12 +38,11 @@ function ProfileForm({ me, onSaved }) {
   };
 
   return (
-    <form onSubmit={save} className="panel-box" style={{ marginBottom: 0 }}>
+    <form onSubmit={save} className="panel-box mb-0">
       <h1 className="panel-title big">
-        <User size={19} color="#d97706" /> Account
+        <User size={19} color="var(--color-marigold-600)" /> Account
       </h1>
       <ErrorBanner error={error} />
-      <SuccessBanner message={done} />
       <PhotoUploader
         purpose="avatar"
         value={avatar}
@@ -121,9 +121,9 @@ function Addresses({ me, onSaved }) {
   };
 
   return (
-    <div className="panel-box" style={{ marginBottom: 0 }}>
+    <div className="panel-box mb-0">
       <h2 className="panel-title">
-        <MapPin size={17} color="#d97706" /> Event venues and addresses
+        <MapPin size={17} color="var(--color-marigold-600)" /> Event venues and addresses
       </h2>
       <ErrorBanner error={error} />
       <form onSubmit={add} className="address-form">
@@ -193,7 +193,7 @@ function OrganisationForm() {
   const org = useResource(load);
   const [form, setForm] = useState(null);
   const [error, setError] = useState(null);
-  const [done, setDone] = useState('');
+  const { toast } = useUi();
 
   if (org.loading) return null;
   const current = form ?? {
@@ -211,7 +211,7 @@ function OrganisationForm() {
     try {
       if (org.data) await api.patch('/organisations/me', body);
       else await api.post('/organisations', body);
-      setDone('Organisation saved. GST invoices will use these details.');
+      toast('Organisation saved. GST invoices will use these details.');
       org.reload();
     } catch (err) {
       setError(err);
@@ -219,12 +219,11 @@ function OrganisationForm() {
   };
 
   return (
-    <form onSubmit={save} className="panel-box" style={{ marginBottom: 0 }}>
+    <form onSubmit={save} className="panel-box mb-0">
       <h2 className="panel-title">
-        <Building2 size={17} color="#d97706" /> Organiser profile (college, society, company)
+        <Building2 size={17} color="var(--color-marigold-600)" /> Organiser profile (college, society, company)
       </h2>
       <ErrorBanner error={error || org.error} />
-      <SuccessBanner message={done} />
       <div className="form-grid">
         <label>
           Organisation name
@@ -274,14 +273,14 @@ function OrganisationForm() {
 function PasswordForm() {
   const [form, setForm] = useState({ currentPassword: '', newPassword: '' });
   const [error, setError] = useState(null);
-  const [done, setDone] = useState('');
+  const { toast } = useUi();
 
   const save = async (e) => {
     e.preventDefault();
     setError(null);
     try {
       const data = await api.patch('/users/me/password', form);
-      setDone(data.message);
+      toast(data.message);
       setForm({ currentPassword: '', newPassword: '' });
     } catch (err) {
       setError(err);
@@ -289,12 +288,11 @@ function PasswordForm() {
   };
 
   return (
-    <form onSubmit={save} className="panel-box" style={{ marginBottom: 0 }}>
+    <form onSubmit={save} className="panel-box mb-0">
       <h2 className="panel-title">
-        <KeyRound size={17} color="#d97706" /> Change password
+        <KeyRound size={17} color="var(--color-marigold-600)" /> Change password
       </h2>
       <ErrorBanner error={error} />
-      <SuccessBanner message={done} />
       <div className="form-grid">
         <label>
           Current password
@@ -325,13 +323,21 @@ function PasswordForm() {
 
 export default function ProfilePage() {
   const { user, logout } = useAuth();
+  const { ask } = useUi();
   const navigate = useNavigate();
   const load = useCallback(() => api.get('/users/me'), []);
   const me = useResource(load);
   const [deleteError, setDeleteError] = useState(null);
 
   const handleDelete = async () => {
-    if (!window.confirm('Delete your Utsav Rent account and personal data? This cannot be undone.')) return;
+    const sure = await ask({
+      title: 'Delete your account?',
+      message: 'This removes your personal data and cannot be undone.',
+      confirmLabel: 'Delete account',
+      cancelLabel: 'Keep account',
+      danger: true,
+    });
+    if (!sure) return;
     setDeleteError(null);
     try {
       await api.delete('/users/me');
@@ -351,7 +357,7 @@ export default function ProfilePage() {
       <Addresses me={me.data} onSaved={me.reload} />
       {user.role === 'customer' && <OrganisationForm />}
       <PasswordForm />
-      <div className="panel-box danger-zone" style={{ marginBottom: 0 }}>
+      <div className="panel-box danger-zone mb-0">
         <div>
           <h3>Delete account (DPDP Act)</h3>
           <p>Removes your name, email, phone and addresses. Past bookings stay for the records the law requires.</p>

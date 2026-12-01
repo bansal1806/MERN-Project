@@ -7,7 +7,8 @@ import { useCart } from '../hooks/useCart';
 import { useResource } from '../hooks/useResource';
 import { daysFromToday, imageOf, rupees, shortDate } from '../utils/format';
 import { unitPriceFor } from '../utils/listingForm';
-import { ErrorBanner, Loading } from '../components/Feedback';
+import { ErrorBanner } from '../components/Feedback';
+import { DetailSkeleton } from '../components/ui/Skeleton';
 
 function addDays(iso, n) {
   const d = new Date(`${iso}T00:00:00Z`);
@@ -39,7 +40,7 @@ export default function ListingDetailPage() {
   );
   const availability = useResource(loadAvailability);
 
-  if (listing.loading) return <Loading label="Loading listing details..." />;
+  if (listing.loading) return <DetailSkeleton label="Loading listing details..." />;
   if (listing.error) return <ErrorBanner error={listing.error} onRetry={listing.reload} />;
 
   const item = listing.data;
@@ -76,11 +77,11 @@ export default function ListingDetailPage() {
           )}
           <div className="detail-badges">
             <span>
-              <Star size={14} color="#f59e0b" fill="#f59e0b" /> <strong>{item.ratingAvg || 'New'}</strong> (
-              {item.ratingCount} reviews)
+              <Star size={14} color="var(--color-marigold-500)" fill="var(--color-marigold-500)" />{' '}
+              <strong>{item.ratingAvg || 'New'}</strong> ({item.ratingCount} reviews)
             </span>
             <span>
-              <ShieldCheck size={14} color="#16a34a" /> Photo-verified handover
+              <ShieldCheck size={14} color="var(--color-success-700)" /> Photo-verified handover
             </span>
           </div>
         </div>
@@ -107,7 +108,7 @@ export default function ListingDetailPage() {
             <p
               style={{
                 fontSize: '0.86rem',
-                color: '#334155',
+                color: 'var(--color-ink-soft)',
                 lineHeight: 1.55,
                 marginTop: '0.85rem',
               }}
@@ -256,7 +257,7 @@ export default function ListingDetailPage() {
 
           {isRental && (
             <p className="muted" style={{ display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
-              <Truck size={14} color="#d97706" />
+              <Truck size={14} color="var(--color-marigold-600)" />
               {item.delivery?.available ? 'Doorstep delivery available' : 'Self pickup only'}
               {item.setup?.available ? ' • Setup service available' : ''}
               {item.minDays > 1 ? ` • Minimum ${item.minDays} days` : ''}

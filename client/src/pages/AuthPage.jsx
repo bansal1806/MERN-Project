@@ -89,7 +89,7 @@ export default function AuthPage() {
         <p
           style={{
             fontSize: '0.8rem',
-            color: '#64748b',
+            color: 'var(--color-ink-muted)',
             textAlign: 'center',
             marginBottom: '1.25rem',
           }}
@@ -97,7 +97,7 @@ export default function AuthPage() {
           Select your role to continue
         </p>
 
-        <div className="segmented">
+        <div className="segmented role-tabs">
           {ROLES.map(({ id, label, Icon }) => (
             <button
               key={id}
@@ -253,7 +253,7 @@ export default function AuthPage() {
             textAlign: 'center',
             marginTop: '1.25rem',
             fontSize: '0.8rem',
-            color: '#475569',
+            color: 'var(--color-ink-soft)',
           }}
         >
           {isRegister ? 'Already have an account?' : "Don't have an account?"}{' '}
@@ -287,14 +287,14 @@ const labelStyle = {
   fontSize: '0.78rem',
   fontWeight: '600',
   marginBottom: '0.3rem',
-  color: '#334155',
+  color: 'var(--color-ink-soft)',
 };
 
 const inputStyle = {
   width: '100%',
   padding: '0.55rem 0.75rem',
   borderRadius: '0.45rem',
-  border: '1px solid #cbd5e1',
+  border: '1px solid var(--color-control)',
   fontSize: '0.85rem',
   outline: 'none',
 };

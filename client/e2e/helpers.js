@@ -38,7 +38,7 @@ export async function mockGeocode(page) {
       status: 200,
       contentType: 'application/json',
       headers: {
-        'Access-Control-Allow-Origin': 'http://localhost:5173',
+        'Access-Control-Allow-Origin': new URL(page.url()).origin,
         'Access-Control-Allow-Credentials': 'true',
       },
       body: JSON.stringify({

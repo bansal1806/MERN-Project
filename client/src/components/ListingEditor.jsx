@@ -54,9 +54,13 @@ export default function ListingEditor({ categories, listing, onSaved, onCancel }
   };
 
   return (
-    <form onSubmit={submit} className="panel-box listing-editor" style={{ marginBottom: 0 }}>
+    <form onSubmit={submit} className="panel-box listing-editor mb-0">
       <h2 className="panel-title">
-        {editing ? <Save size={16} color="#d97706" /> : <Plus size={16} color="#d97706" />}
+        {editing ? (
+          <Save size={16} color="var(--color-marigold-600)" />
+        ) : (
+          <Plus size={16} color="var(--color-marigold-600)" />
+        )}
         {editing ? `Edit ${listing.title}` : 'New listing (goes live after admin review)'}
       </h2>
       {editing && listing.status === 'rejected' && (

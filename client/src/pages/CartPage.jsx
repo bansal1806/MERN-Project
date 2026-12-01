@@ -104,7 +104,7 @@ export default function CartPage() {
   if (items.length === 0) {
     return (
       <div className="panel-box empty-box">
-        <ShoppingBag size={42} color="#94a3b8" />
+        <ShoppingBag size={42} color="var(--color-ink-muted)" />
         <h2 style={{ fontSize: '1.25rem', fontWeight: '800' }}>Your Rental Cart is Empty</h2>
         <p className="muted">Browse backdrops, stage lights, seating, and catering gear in Jaipur.</p>
         <Link to="/" className="btn-primary">
@@ -121,7 +121,7 @@ export default function CartPage() {
   return (
     <div className="two-column">
       <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-        <div className="panel-box" style={{ marginBottom: 0 }}>
+        <div className="panel-box mb-0">
           <h1
             style={{
               fontSize: '1.25rem',
@@ -134,7 +134,9 @@ export default function CartPage() {
 
           <div className="cart-dates">
             <label>
-              <Calendar size={14} color="#d97706" /> Start
+              <span className="label-icon">
+                <Calendar size={14} color="var(--color-marigold-600)" /> Start
+              </span>
               <input
                 type="date"
                 min={daysFromToday(0)}
@@ -187,16 +189,21 @@ export default function CartPage() {
           ))}
         </div>
 
-        <div className="panel-box" style={{ marginBottom: 0 }}>
+        <div className="panel-box mb-0">
           <h3 className="panel-title">
-            <MapPin size={15} color="#d97706" /> Event address
+            <MapPin size={15} color="var(--color-marigold-600)" /> Event address
           </h3>
           {addresses.length === 0 ? (
             <p className="muted">
               Add your event address in <Link to="/profile">your profile</Link> before paying.
             </p>
           ) : (
-            <select value={chosenAddress} onChange={(e) => setAddressId(e.target.value)} className="full-select">
+            <select
+              aria-label="Event address"
+              value={chosenAddress}
+              onChange={(e) => setAddressId(e.target.value)}
+              className="full-select"
+            >
               {addresses.map((a) => (
                 <option key={a.id} value={a.id}>
                   {a.label}: {a.line1}
@@ -207,11 +214,11 @@ export default function CartPage() {
           )}
         </div>
 
-        <div className="panel-box toggle-list" style={{ marginBottom: 0 }}>
+        <div className="panel-box toggle-list mb-0">
           <h3 className="panel-title">Fulfilment, protection and savings</h3>
           <label>
             <span>
-              <Truck size={15} color="#d97706" /> Doorstep delivery and pickup
+              <Truck size={15} color="var(--color-marigold-600)" /> Doorstep delivery and pickup
             </span>
             <input type="checkbox" checked={delivery} onChange={(e) => setDelivery(e.target.checked)} />
           </label>
@@ -221,14 +228,15 @@ export default function CartPage() {
           </label>
           <label>
             <span>
-              <ShieldCheck size={15} color="#16a34a" /> Damage protection (5%, covers up to ₹5,000)
+              <ShieldCheck size={15} color="var(--color-success-700)" /> Damage protection (5%, covers up to ₹5,000)
             </span>
             <input type="checkbox" checked={protection} onChange={(e) => setProtection(e.target.checked)} />
           </label>
           {preview?.creditBalance > 0 && (
             <label>
               <span>
-                <Wallet size={15} color="#16a34a" /> Use my Utsav credit ({rupees(preview.creditBalance)})
+                <Wallet size={15} color="var(--color-success-700)" /> Use my Utsav credit (
+                {rupees(preview.creditBalance)})
               </span>
               <input type="checkbox" checked={useCredit} onChange={(e) => setUseCredit(e.target.checked)} />
             </label>
@@ -240,7 +248,7 @@ export default function CartPage() {
               setCouponCode(couponInput.trim().toUpperCase() || null);
             }}
           >
-            <Tag size={15} color="#d97706" />
+            <Tag size={15} color="var(--color-marigold-600)" />
             <input
               value={couponInput}
               onChange={(e) => setCouponInput(e.target.value)}
@@ -270,7 +278,7 @@ export default function CartPage() {
         </div>
       </div>
 
-      <div className="panel-box sticky-summary" style={{ marginBottom: 0 }}>
+      <div className="panel-box sticky-summary mb-0">
         <h2
           style={{
             fontSize: '1.05rem',

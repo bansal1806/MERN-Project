@@ -23,8 +23,9 @@ import {
 import { api, apiList } from '../services/api';
 import { useResource } from '../hooks/useResource';
 import { useSocketEvent } from '../hooks/useSocketEvent';
+import { useUi } from '../hooks/useUi';
 import { dateRange, daysFromToday, imageOf, itemsTitle, rupees, shortDate, toPaise } from '../utils/format';
-import { Empty, ErrorBanner, Loading, StatusPill, SuccessBanner } from '../components/Feedback';
+import { Empty, ErrorBanner, Loading, StatusPill } from '../components/Feedback';
 import PhotoUploader from '../components/PhotoUploader';
 import ChatPanel from '../components/ChatPanel';
 import DisputePanel from '../components/DisputePanel';
@@ -149,9 +150,9 @@ function Home({ onOpenOrder }) {
         </div>
       </div>
 
-      <div className="panel-box" style={{ marginBottom: 0 }}>
+      <div className="panel-box mb-0">
         <h2 className="panel-title">
-          <BellRing size={16} color="#d97706" /> New booking requests
+          <BellRing size={16} color="var(--color-marigold-600)" /> New booking requests
         </h2>
         {pending.length === 0 ? (
           <p className="muted">No requests waiting.</p>
@@ -162,9 +163,9 @@ function Home({ onOpenOrder }) {
         )}
       </div>
 
-      <div className="panel-box" style={{ marginBottom: 0 }}>
+      <div className="panel-box mb-0">
         <h2 className="panel-title">
-          <Truck size={16} color="#d97706" /> Deliveries and pickups
+          <Truck size={16} color="var(--color-marigold-600)" /> Deliveries and pickups
         </h2>
         {deliveries.length + pickups.length + overdue.length === 0 ? (
           <p className="muted">Nothing to deliver or pick up today or tomorrow.</p>
@@ -191,7 +192,8 @@ function Home({ onOpenOrder }) {
   );
 }
 
-function OrderCard({ booking, focused, onDone, setError, setMessage, onChat, onDispute }) {
+function OrderCard({ booking, focused, onDone, setError, onChat, onDispute }) {
+  const { toast, ask } = useUi();
   const [photos, setPhotos] = useState([]);
   const [condition, setCondition] = useState('good');
   const [claim, setClaim] = useState('');
@@ -202,7 +204,7 @@ function OrderCard({ booking, focused, onDone, setError, setMessage, onChat, onD
     setError(null);
     try {
       await fn();
-      setMessage(success);
+      toast(success);
       setPhotos([]);
       onDone();
     } catch (err) {
@@ -210,9 +212,16 @@ function OrderCard({ booking, focused, onDone, setError, setMessage, onChat, onD
     }
   };
 
-  const reject = () => {
-    const reason = window.prompt('Why are you rejecting this booking? The customer gets a full refund.');
-    if (reason && reason.trim().length >= 3)
+  const reject = async () => {
+    const reason = await ask({
+      title: `Reject ${booking.bookingNo}?`,
+      message: 'The customer gets a full refund.',
+      label: 'Why are you rejecting this booking?',
+      minLength: 3,
+      confirmLabel: 'Reject booking',
+      danger: true,
+    });
+    if (reason !== null)
       run(() => api.post(`/vendor/bookings/${booking.id}/reject`, { reason }), 'Booking rejected and refunded.');
   };
 
@@ -353,7 +362,6 @@ function OrderCard({ booking, focused, onDone, setError, setMessage, onChat, onD
 
 function Orders({ focusId, onChat, onDispute }) {
   const [error, setError] = useState(null);
-  const [message, setMessage] = useState('');
   const load = useCallback(() => apiList('/vendor/bookings', { query: { limit: 50 } }), []);
   const orders = useResource(load, { items: [], meta: {} });
   const { reload } = orders;
@@ -366,7 +374,6 @@ function Orders({ focusId, onChat, onDispute }) {
     : orders.data.items;
   return (
     <div className="stack">
-      <SuccessBanner message={message} />
       <ErrorBanner error={orders.error || error} onRetry={orders.error ? reload : undefined} />
       {orders.data.items.length === 0 && <Empty title="No orders yet">Bookings from customers appear here.</Empty>}
       {focusId && !items.some((b) => b.id === focusId) && (
@@ -379,7 +386,6 @@ function Orders({ focusId, onChat, onDispute }) {
           focused={b.id === focusId}
           onDone={reload}
           setError={setError}
-          setMessage={setMessage}
           onChat={onChat}
           onDispute={onDispute}
         />
@@ -390,7 +396,7 @@ function Orders({ focusId, onChat, onDispute }) {
 
 function Listings({ categories }) {
   const [error, setError] = useState(null);
-  const [message, setMessage] = useState('');
+  const { toast } = useUi();
   const [editing, setEditing] = useState(null);
   const load = useCallback(() => apiList('/vendor/listings', { query: { limit: 50 } }), []);
   const listings = useResource(load, { items: [], meta: {} });
@@ -415,7 +421,7 @@ function Listings({ categories }) {
           onCancel={() => setEditing(null)}
           onSaved={(saved) => {
             setEditing(null);
-            setMessage(`${saved.title} saved.`);
+            toast(`${saved.title} saved.`);
             listings.reload();
           }}
         />
@@ -423,12 +429,11 @@ function Listings({ categories }) {
         <ListingEditor
           categories={categories}
           onSaved={(saved) => {
-            setMessage(`${saved.title} sent for review.`);
+            toast(`${saved.title} sent for review.`);
             listings.reload();
           }}
         />
       )}
-      <SuccessBanner message={message} />
       <ErrorBanner error={listings.error || error} />
       {listings.loading ? (
         <Loading />
@@ -492,7 +497,7 @@ function Calendar() {
     return <Empty title="No rental listings">Add a rental listing to manage its calendar.</Empty>;
 
   return (
-    <div className="panel-box stack" style={{ marginBottom: 0 }}>
+    <div className="panel-box stack mb-0">
       <select
         className="full-select"
         value={listingId}
@@ -513,7 +518,7 @@ function Calendar() {
 function ListingCalendar({ listingId }) {
   const [selected, setSelected] = useState([]);
   const [error, setError] = useState(null);
-  const [message, setMessage] = useState('');
+  const { toast } = useUi();
   const [range] = useState(() => ({
     startDate: daysFromToday(0),
     endDate: daysFromToday(27),
@@ -528,7 +533,7 @@ function ListingCalendar({ listingId }) {
         dates: selected,
         reason: 'Blocked by vendor',
       });
-      setMessage(`${selected.length} day${selected.length === 1 ? '' : 's'} blocked.`);
+      toast(`${selected.length} day${selected.length === 1 ? '' : 's'} blocked.`);
       setSelected([]);
       calendar.reload();
     } catch (err) {
@@ -538,7 +543,6 @@ function ListingCalendar({ listingId }) {
 
   return (
     <div className="stack">
-      <SuccessBanner message={message} />
       <ErrorBanner error={error || calendar.error} />
       {calendar.loading || !calendar.data ? (
         <Loading />
@@ -570,7 +574,8 @@ function ListingCalendar({ listingId }) {
   );
 }
 
-function QuoteRequest({ requirement, focused, onDone, onChat, setError, setMessage }) {
+function QuoteRequest({ requirement, focused, onDone, onChat, setError }) {
+  const { toast } = useUi();
   const [amount, setAmount] = useState('');
   const [note, setNote] = useState('');
   const quote = requirement.myQuote;
@@ -591,7 +596,7 @@ function QuoteRequest({ requirement, focused, onDone, onChat, setError, setMessa
           amount: toPaise(amount),
           message: note || undefined,
         });
-      setMessage(quote ? 'Counter-offer sent.' : 'Quote sent to the customer.');
+      toast(quote ? 'Counter-offer sent.' : 'Quote sent to the customer.');
       setAmount('');
       setNote('');
       onDone();
@@ -654,7 +659,6 @@ function QuoteRequest({ requirement, focused, onDone, onChat, setError, setMessa
 
 function Quotes({ focusId, onChat }) {
   const [error, setError] = useState(null);
-  const [message, setMessage] = useState('');
   const load = useCallback(() => apiList('/requirements', { query: { limit: 50 } }), []);
   const requests = useResource(load, { items: [], meta: {} });
   const { reload } = requests;
@@ -664,7 +668,6 @@ function Quotes({ focusId, onChat }) {
   if (requests.loading) return <Loading label="Loading nearby requirements..." />;
   return (
     <div className="stack">
-      <SuccessBanner message={message} />
       <ErrorBanner error={requests.error || error} />
       {requests.data.items.length === 0 && (
         <Empty title="No open requirements nearby">
@@ -679,7 +682,6 @@ function Quotes({ focusId, onChat }) {
           onDone={reload}
           onChat={onChat}
           setError={setError}
-          setMessage={setMessage}
         />
       ))}
     </div>
@@ -697,13 +699,12 @@ function ShopProfile({ vendor, onSaved }) {
   });
   const [logo, setLogo] = useState(vendor.logoUrl ? [{ url: vendor.logoUrl }] : []);
   const [error, setError] = useState(null);
-  const [done, setDone] = useState('');
+  const { toast } = useUi();
   const set = (key) => (e) => setForm({ ...form, [key]: e.target.value });
 
   const save = async (e) => {
     e.preventDefault();
     setError(null);
-    setDone('');
     const payout = {
       ...(form.upiId ? { upiId: form.upiId } : {}),
       ...(form.bankLast4 ? { bankLast4: form.bankLast4 } : {}),
@@ -717,7 +718,7 @@ function ShopProfile({ vendor, onSaved }) {
         ...(logo[0]?.url ? { logoUrl: logo[0].url } : {}),
         ...(Object.keys(payout).length ? { payout } : {}),
       });
-      setDone('Shop profile saved.');
+      toast('Shop profile saved.');
       onSaved();
     } catch (err) {
       setError(err);
@@ -725,17 +726,16 @@ function ShopProfile({ vendor, onSaved }) {
   };
 
   return (
-    <form onSubmit={save} className="panel-box stack" style={{ marginBottom: 0 }}>
+    <form onSubmit={save} className="panel-box stack mb-0">
       <div className="booking-head">
-        <h2 className="panel-title" style={{ marginBottom: 0 }}>
-          <UserCog size={17} color="#d97706" /> Shop profile
+        <h2 className="panel-title mb-0">
+          <UserCog size={17} color="var(--color-marigold-600)" /> Shop profile
         </h2>
         <Link to={`/vendors/${vendor.id}`} className="btn-outline small">
           <ExternalLink size={12} /> Public page
         </Link>
       </div>
       <ErrorBanner error={error} />
-      <SuccessBanner message={done} />
       <div>
         <p className="small strong">Logo</p>
         <PhotoUploader
@@ -815,12 +815,10 @@ export default function VendorDashboardPage() {
 
   return (
     <div className="stack">
-      <div className="panel-box" style={{ marginBottom: 0 }}>
+      <div className="panel-box mb-0">
         <div className="booking-head">
           <div>
-            <h1 className="panel-title big" style={{ marginBottom: 0 }}>
-              {v.businessName}
-            </h1>
+            <h1 className="panel-title big mb-0">{v.businessName}</h1>
             <p className="muted">
               {v.ratingAvg ? `${v.ratingAvg}★ (${v.ratingCount} reviews)` : 'No reviews yet'} • Service radius{' '}
               {v.serviceRadiusKm} km
