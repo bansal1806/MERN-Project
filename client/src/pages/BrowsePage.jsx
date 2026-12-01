@@ -5,7 +5,8 @@ import { useAuth } from '../hooks/useAuth';
 import { useCart } from '../hooks/useCart';
 import { useResource } from '../hooks/useResource';
 import { api, apiList } from '../services/api';
-import { imageOf, rupees, toPaise } from '../utils/format';
+import { daysFromToday, imageOf, rupees, toPaise } from '../utils/format';
+import { lastDay, tripFromRange } from '../utils/trip';
 import { JAIPUR_CENTER } from '../utils/constants';
 import { Empty, ErrorBanner, Loading } from '../components/Feedback';
 import { ListingGridSkeleton } from '../components/ui/Skeleton';
@@ -13,23 +14,26 @@ import AddressSearch from '../components/AddressSearch';
 
 const ResultsMap = lazy(() => import('../components/ResultsMap'));
 const RADII = [5, 10, 25, 50];
+const NO_DATES = { startDate: '', endDate: '' };
 
 export default function BrowsePage() {
   const [params] = useSearchParams();
   const { user } = useAuth();
-  const { addItem } = useCart();
+  const { addItem, trip, setTrip } = useCart();
   const [category, setCategory] = useState(() => params.get('category') ?? '');
   const [searchTerm, setSearchTerm] = useState(() => params.get('q') ?? '');
   const [query, setQuery] = useState(searchTerm);
   const [dates, setDates] = useState(() => {
-    const date = params.get('date') ?? '';
-    return { startDate: date, endDate: date };
+    const date = params.get('date');
+    if (date) return { startDate: date, endDate: date };
+    return trip ? { startDate: trip.startDate, endDate: lastDay(trip) } : NO_DATES;
   });
   const [requestedVenue] = useState(() => params.get('venue') ?? '');
   const [venueNote, setVenueNote] = useState('');
   const [sort, setSort] = useState('distance');
   const [addedId, setAddedId] = useState(null);
   const [venue, setVenue] = useState(null);
+  const [useHome, setUseHome] = useState(true);
   const [radiusKm, setRadiusKm] = useState(25);
   const [type, setType] = useState('');
   const [priceInput, setPriceInput] = useState({ min: '', max: '' });
@@ -65,16 +69,41 @@ export default function BrowsePage() {
     };
   }, [requestedVenue]);
 
-  const home = user?.addresses?.find((a) => a.location)?.location?.coordinates;
+  const savedAddress =
+    user?.role === 'customer' ? user.addresses?.find((a) => a.location?.coordinates?.length === 2) : null;
+  const home = useHome ? savedAddress?.location.coordinates : null;
   const lng = venue ? venue.lng : home ? home[0] : JAIPUR_CENTER.lng;
   const lat = venue ? venue.lat : home ? home[1] : JAIPUR_CENTER.lat;
-  const placeLabel = venue ? venue.label : home ? 'your saved address' : 'central Jaipur';
+  const placeLabel = venue
+    ? venue.label
+    : home
+      ? `your saved address${savedAddress.label ? ` (${savedAddress.label})` : ''}`
+      : 'central Jaipur';
+
+  const searchFrom = (fromHome) => {
+    setVenue(null);
+    setUseHome(fromHome);
+  };
+
   const activeFilters = [type, price.min, price.max, minRating].filter(Boolean).length;
 
   const loadCategories = useCallback(() => api.get('/categories'), []);
   const categories = useResource(loadCategories, []);
 
-  const hasDates = Boolean(dates.startDate && dates.endDate);
+  const chosenTrip = tripFromRange(dates);
+  const hasDates = Boolean(chosenTrip);
+  const datesNeedFixing = Boolean(dates.startDate && dates.endDate) && !hasDates;
+
+  const chooseDates = (next) => {
+    setDates(next);
+    setTrip(tripFromRange(next));
+  };
+
+  useEffect(() => {
+    const fromLink = tripFromRange({ startDate: params.get('date'), endDate: params.get('date') });
+    if (fromLink) setTrip(fromLink);
+  }, [params, setTrip]);
+
   const loadListings = useCallback(
     () =>
       apiList('/listings', {
@@ -153,21 +182,25 @@ export default function BrowsePage() {
             <input
               type="date"
               aria-label="Event start date"
+              min={daysFromToday(0)}
               value={dates.startDate}
-              onChange={(e) =>
-                setDates({
-                  startDate: e.target.value,
-                  endDate: dates.endDate || e.target.value,
-                })
-              }
+              onChange={(e) => {
+                const startDate = e.target.value;
+                chooseDates({ startDate, endDate: dates.endDate < startDate ? startDate : dates.endDate });
+              }}
             />
             <input
               type="date"
               aria-label="Event end date"
               value={dates.endDate}
-              min={dates.startDate}
-              onChange={(e) => setDates({ ...dates, endDate: e.target.value })}
+              min={dates.startDate || daysFromToday(0)}
+              onChange={(e) => chooseDates({ ...dates, endDate: e.target.value })}
             />
+            {(dates.startDate || dates.endDate) && (
+              <button type="button" className="link-button" onClick={() => chooseDates(NO_DATES)}>
+                Clear dates
+              </button>
+            )}
           </div>
           <select className="sort-select" value={sort} onChange={(e) => setSort(e.target.value)} aria-label="Sort by">
             <option value="distance">Nearest first</option>
@@ -187,6 +220,11 @@ export default function BrowsePage() {
         </div>
 
         <div className="venue-row">
+          {datesNeedFixing && (
+            <p role="status" className="warn mb-2">
+              Choose dates from today onwards, for up to 60 days. The end date can’t be before the start date.
+            </p>
+          )}
           {venueNote && !venue && (
             <p role="status" className="warn mb-2">
               {venueNote}
@@ -196,11 +234,18 @@ export default function BrowsePage() {
             placeholder="Event venue, e.g. Birla Auditorium or Malviya Nagar"
             onPick={(r) => setVenue({ lat: r.lat, lng: r.lng, label: r.label.split(',').slice(0, 2).join(',') })}
           />
-          {venue && (
-            <button type="button" className="link-button venue-clear" onClick={() => setVenue(null)}>
-              Use {home ? 'my saved address' : 'central Jaipur'}
-            </button>
-          )}
+          <div className="venue-choices">
+            {savedAddress && (venue || !useHome) && (
+              <button type="button" className="link-button venue-clear" onClick={() => searchFrom(true)}>
+                Use my saved address
+              </button>
+            )}
+            {(venue || home) && (
+              <button type="button" className="link-button venue-clear" onClick={() => searchFrom(false)}>
+                Use central Jaipur
+              </button>
+            )}
+          </div>
         </div>
 
         {showFilters && (
@@ -380,6 +425,9 @@ export default function BrowsePage() {
                         {item.distanceKm != null && `${item.distanceKm} km`}
                       </span>
                     </div>
+                    {item.type === 'rental' && item.minDays > 1 && (
+                      <p className="small strong">Minimum {item.minDays} days</p>
+                    )}
                   </div>
                 </div>
 
@@ -402,10 +450,12 @@ export default function BrowsePage() {
                         </>
                       )}
                     </button>
-                  ) : (
+                  ) : !user || user.role === 'customer' ? (
                     <Link to="/quotes" className="btn-dark" style={{ width: '100%', justifyContent: 'center' }}>
                       Request a quote
                     </Link>
+                  ) : (
+                    <small className="muted">Only customers can request quotes.</small>
                   )}
                 </div>
               </div>

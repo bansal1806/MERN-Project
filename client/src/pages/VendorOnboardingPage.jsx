@@ -37,7 +37,11 @@ function ExistingApplication({ vendor }) {
       {vendor.status === 'pending' && (
         <p className="muted">Our team is checking your KYC documents. This usually takes one working day.</p>
       )}
-      {vendor.status === 'suspended' && <p className="warn">Your vendor account is suspended. Contact support.</p>}
+      {vendor.status === 'suspended' && (
+        <p className="warn">
+          Your vendor account is suspended{vendor.statusReason ? `: ${vendor.statusReason}` : ''}. Contact support.
+        </p>
+      )}
       {vendor.status === 'approved' && (
         <button type="button" className="btn-primary" onClick={() => navigate('/vendor')}>
           Open vendor dashboard
@@ -70,9 +74,9 @@ function ApplicationForm({ vendor, onSent }) {
     location: null,
     serviceRadiusKm: vendor?.serviceRadiusKm ?? 25,
     pan: '',
-    gstin: '',
-    upiId: '',
-    bankLast4: '',
+    gstin: vendor?.gstin ?? '',
+    upiId: vendor?.payout?.upiId ?? '',
+    bankLast4: vendor?.payout?.bankLast4 ?? '',
   });
   const [docs, setDocs] = useState({});
   const [error, setError] = useState(null);
@@ -89,12 +93,14 @@ function ApplicationForm({ vendor, onSent }) {
   const submit = async (e) => {
     e.preventDefault();
     setError(null);
-    if (form.vendorType.length === 0) return setError('Pick at least one business category.');
-    if (!form.location) return setError('Search and pick your shop location so customers nearby can find you.');
+    if (form.vendorType.length === 0) return setError({ message: 'Pick at least one business category.' });
+    if (!form.location)
+      return setError({ message: 'Search and pick your shop location so customers nearby can find you.' });
     const missing = KYC_FIELDS.filter((f) => f.required && !docs[f.kind]?.length);
-    if (missing.length) return setError(`Upload: ${missing.map((f) => f.label).join(', ')}`);
-    if (form.gstin && !docs.gst?.length) return setError('Upload your GST certificate because you entered a GSTIN.');
-    if (!form.upiId && !form.bankLast4) return setError('Add a UPI id or bank account so we can pay you.');
+    if (missing.length) return setError({ message: `Upload: ${missing.map((f) => f.label).join(', ')}` });
+    if (form.gstin && !docs.gst?.length)
+      return setError({ message: 'Upload your GST certificate because you entered a GSTIN.' });
+    if (!form.upiId && !form.bankLast4) return setError({ message: 'Add a UPI id or bank account so we can pay you.' });
 
     const kycDocs = Object.entries(docs).flatMap(([kind, files]) =>
       files.map((f) => ({ kind, fileKey: f.fileKey || f.publicId || f.url })),
@@ -144,7 +150,7 @@ function ApplicationForm({ vendor, onSent }) {
         )}
       </div>
 
-      <ErrorBanner error={error} />
+      <ErrorBanner error={error} reveal />
 
       <div className="panel-box mb-0">
         <h2 className="panel-title">Business details</h2>

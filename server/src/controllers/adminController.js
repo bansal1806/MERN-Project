@@ -1,5 +1,6 @@
 import { AuditLog, Booking, Coupon, Dispute, Listing, User, Vendor, kycProblems } from '../models/index.js';
 import { AppError } from '../utils/AppError.js';
+import { applyChanges } from '../utils/changes.js';
 import { endOfDay } from '../utils/dates.js';
 import { ok } from '../utils/respond.js';
 import { escapeRegex } from '../utils/validators.js';
@@ -78,6 +79,7 @@ export async function setListingStatus(req, res) {
 
   listing.status = status;
   listing.statusReason = reason;
+  listing.pausedBy = status === 'paused' ? 'admin' : undefined;
   if (status === 'active' && !listing.approvedAt) listing.approvedAt = new Date();
   await listing.save();
   await bumpCatalog();
@@ -187,11 +189,13 @@ export async function createCoupon(req, res) {
 }
 
 export async function updateCoupon(req, res) {
-  const coupon = await Coupon.findByIdAndUpdate(req.params.id, req.body, {
-    returnDocument: 'after',
-    runValidators: true,
-  });
+  const coupon = await Coupon.findById(req.params.id);
   if (!coupon) throw new AppError(404, 'COUPON_NOT_FOUND', 'Coupon not found');
+  applyChanges(coupon, req.body);
+  if (coupon.type === 'percent' && coupon.value > 100) {
+    throw new AppError(400, 'VALIDATION_ERROR', 'Percent coupons can be at most 100');
+  }
+  await coupon.save();
   await audit(req.user, 'coupon.update', 'coupon', coupon.id, req.body);
   ok(res, coupon);
 }

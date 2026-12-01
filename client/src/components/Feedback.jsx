@@ -1,12 +1,19 @@
+import { useEffect, useRef } from 'react';
 import { AlertCircle, CheckCircle, Inbox, Loader2, RefreshCw } from 'lucide-react';
 import Button from './ui/Button';
 import Card from './ui/Card';
 
-export function ErrorBanner({ error, onRetry }) {
+export function ErrorBanner({ error, onRetry, reveal = false }) {
+  const ref = useRef(null);
+
+  useEffect(() => {
+    if (error && reveal) ref.current?.scrollIntoView?.({ block: 'nearest' });
+  }, [error, reveal]);
+
   if (!error) return null;
   const message = typeof error === 'string' ? error : error.message;
   return (
-    <div role="alert" className="banner banner-error">
+    <div ref={ref} role="alert" className="banner banner-error">
       <AlertCircle size={15} />
       <span style={{ flex: 1 }}>{message}</span>
       {onRetry && (

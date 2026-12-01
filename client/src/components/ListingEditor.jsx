@@ -34,7 +34,7 @@ export default function ListingEditor({ categories, listing, onSaved, onCancel }
     e.preventDefault();
     setError(null);
     const problem = validateListing(form);
-    if (problem) return setError(problem);
+    if (problem) return setError({ message: problem });
     setSaving(true);
     try {
       const body = toListingBody(form, images, { includeType: !editing });
@@ -66,7 +66,7 @@ export default function ListingEditor({ categories, listing, onSaved, onCancel }
       {editing && listing.status === 'rejected' && (
         <p className="warn small">Saving changes sends this listing back for review.</p>
       )}
-      <ErrorBanner error={error} />
+      <ErrorBanner error={error} reveal />
 
       <div className="form-grid">
         <label>

@@ -5,6 +5,7 @@ import { useAuth } from '../hooks/useAuth';
 import { useResource } from '../hooks/useResource';
 import { useUi } from '../hooks/useUi';
 import { api } from '../services/api';
+import { valueOrRemove } from '../utils/changes';
 import { rupees } from '../utils/format';
 import { ErrorBanner, Loading } from '../components/Feedback';
 import AddressSearch from '../components/AddressSearch';
@@ -27,8 +28,8 @@ function ProfileForm({ me, onSaved }) {
     try {
       await api.patch('/users/me', {
         name: form.name,
-        ...(form.phone ? { phone: form.phone } : {}),
-        ...(avatar[0]?.url ? { avatarUrl: avatar[0].url } : {}),
+        phone: valueOrRemove(form.phone.trim(), me.phone),
+        avatarUrl: valueOrRemove(avatar[0]?.url, me.avatarUrl),
       });
       toast('Profile updated');
       onSaved();
@@ -42,7 +43,7 @@ function ProfileForm({ me, onSaved }) {
       <h1 className="panel-title big">
         <User size={19} color="var(--color-marigold-600)" /> Account
       </h1>
-      <ErrorBanner error={error} />
+      <ErrorBanner error={error} reveal />
       <PhotoUploader
         purpose="avatar"
         value={avatar}
@@ -113,7 +114,7 @@ function Addresses({ me, onSaved }) {
   const add = async (e) => {
     e.preventDefault();
     if (!draft.location) {
-      setError('Search and pick the area on the map so delivery and distance work.');
+      setError({ message: 'Search and pick the area on the map so delivery and distance work.' });
       return;
     }
     const ok = await saveList([...me.addresses.map(toInput), { ...draft, pincode: draft.pincode || undefined }]);
@@ -125,7 +126,7 @@ function Addresses({ me, onSaved }) {
       <h2 className="panel-title">
         <MapPin size={17} color="var(--color-marigold-600)" /> Event venues and addresses
       </h2>
-      <ErrorBanner error={error} />
+      <ErrorBanner error={error} reveal />
       <form onSubmit={add} className="address-form">
         <AddressSearch
           onPick={(r) =>
@@ -207,7 +208,9 @@ function OrganisationForm() {
   const save = async (e) => {
     e.preventDefault();
     setError(null);
-    const body = Object.fromEntries(Object.entries(current).filter(([, v]) => v !== ''));
+    const body = Object.fromEntries(
+      Object.entries(current).map(([key, value]) => [key, valueOrRemove(value.trim(), org.data?.[key])]),
+    );
     try {
       if (org.data) await api.patch('/organisations/me', body);
       else await api.post('/organisations', body);
@@ -223,7 +226,7 @@ function OrganisationForm() {
       <h2 className="panel-title">
         <Building2 size={17} color="var(--color-marigold-600)" /> Organiser profile (college, society, company)
       </h2>
-      <ErrorBanner error={error || org.error} />
+      <ErrorBanner error={error || org.error} reveal={Boolean(error)} />
       <div className="form-grid">
         <label>
           Organisation name
@@ -292,7 +295,7 @@ function PasswordForm() {
       <h2 className="panel-title">
         <KeyRound size={17} color="var(--color-marigold-600)" /> Change password
       </h2>
-      <ErrorBanner error={error} />
+      <ErrorBanner error={error} reveal />
       <div className="form-grid">
         <label>
           Current password
@@ -322,7 +325,7 @@ function PasswordForm() {
 }
 
 export default function ProfilePage() {
-  const { user, logout } = useAuth();
+  const { user, logout, refreshUser } = useAuth();
   const { ask } = useUi();
   const navigate = useNavigate();
   const load = useCallback(() => api.get('/users/me'), []);
@@ -348,20 +351,25 @@ export default function ProfilePage() {
     }
   };
 
+  const onSaved = () => {
+    me.reload();
+    refreshUser().catch(() => {});
+  };
+
   if (me.loading) return <Loading label="Loading your profile..." />;
   if (me.error) return <ErrorBanner error={me.error} onRetry={me.reload} />;
 
   return (
     <div className="stack" style={{ maxWidth: '820px', margin: '0 auto' }}>
-      <ProfileForm key={me.data.updatedAt} me={me.data} onSaved={me.reload} />
-      <Addresses me={me.data} onSaved={me.reload} />
+      <ProfileForm key={me.data.updatedAt} me={me.data} onSaved={onSaved} />
+      <Addresses me={me.data} onSaved={onSaved} />
       {user.role === 'customer' && <OrganisationForm />}
       <PasswordForm />
       <div className="panel-box danger-zone mb-0">
         <div>
           <h3>Delete account (DPDP Act)</h3>
           <p>Removes your name, email, phone and addresses. Past bookings stay for the records the law requires.</p>
-          <ErrorBanner error={deleteError} />
+          <ErrorBanner error={deleteError} reveal />
         </div>
         <button type="button" onClick={handleDelete} className="btn-danger">
           Delete my account

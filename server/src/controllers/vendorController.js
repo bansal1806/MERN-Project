@@ -1,5 +1,6 @@
 import { Listing, Review, Vendor } from '../models/index.js';
 import { AppError } from '../utils/AppError.js';
+import { applyChanges } from '../utils/changes.js';
 import { ok } from '../utils/respond.js';
 
 export async function apply(req, res) {
@@ -10,7 +11,7 @@ export async function apply(req, res) {
   }
 
   const vendor = existing ?? new Vendor({ userId: req.user._id });
-  Object.assign(vendor, data, { status: 'pending', statusReason: undefined });
+  Object.assign(vendor, data, { gstin: data.gstin, status: 'pending', statusReason: undefined });
   if (pan) vendor.panMasked = `XXXXXX${pan.slice(-4)}`;
   await vendor.save();
   ok(res, vendor, { status: existing ? 200 : 201 });
@@ -28,9 +29,14 @@ export async function getMyVendor(req, res) {
 
 export async function updateMyVendor(req, res) {
   const vendor = await findMine(req.user._id);
-  const data = { ...req.body };
-  if (data.payout) data.payout = { ...vendor.payout?.toObject?.(), ...data.payout };
-  Object.assign(vendor, data);
+  const { payout, ...data } = req.body;
+  const canBePaid = () => Boolean(vendor.payout?.upiId || vendor.payout?.bankLast4);
+  const couldBePaid = canBePaid();
+  applyChanges(vendor, data);
+  if (payout) applyChanges(vendor, payout, 'payout.');
+  if (couldBePaid && !canBePaid()) {
+    throw new AppError(400, 'PAYOUT_REQUIRED', 'Keep a UPI ID or bank account so that we can pay you');
+  }
   await vendor.save();
   ok(res, vendor);
 }

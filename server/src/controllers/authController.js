@@ -26,6 +26,7 @@ async function publicUser(user) {
     phone: user.phone,
     role: user.role,
     mustChangePassword: user.mustChangePassword,
+    addresses: user.addresses,
   };
   const vendor = await Vendor.findOne({ userId: user._id }).select('status businessName');
   if (vendor) {

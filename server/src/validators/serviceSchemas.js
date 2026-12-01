@@ -62,4 +62,12 @@ export const organisationSchema = z.object({
   billingEmail: emailSchema.optional(),
 });
 
+export const organisationUpdateSchema = organisationSchema
+  .extend({
+    gstin: organisationSchema.shape.gstin.nullable(),
+    billingAddress: organisationSchema.shape.billingAddress.nullable(),
+    billingEmail: organisationSchema.shape.billingEmail.nullable(),
+  })
+  .partial();
+
 export const geocodeQuery = z.object({ q: z.string().trim().min(3).max(200) });

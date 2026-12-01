@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useState } from 'react';
-import { useLocation, useNavigate, Link } from 'react-router-dom';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useNavigate, Link } from 'react-router-dom';
 import { ShoppingBag, Trash2, ShieldCheck, Truck, Calendar, Tag, Wallet, MapPin } from 'lucide-react';
 import { useAuth } from '../hooks/useAuth';
 import { useCart } from '../hooks/useCart';
 import { useResource } from '../hooks/useResource';
+import { useTripDates } from '../hooks/useTripDates';
 import { api } from '../services/api';
 import { payOrder } from '../services/payments';
 import { daysFromToday, rupees } from '../utils/format';
@@ -23,10 +24,8 @@ export default function CartPage() {
   const { user } = useAuth();
   const { items, setQty, clear } = useCart();
   const navigate = useNavigate();
-  const location = useLocation();
 
-  const [startDate, setStartDate] = useState(() => location.state?.startDate || daysFromToday(7));
-  const [days, setDays] = useState(() => location.state?.days || 2);
+  const { startDate, days, setStartDate, setDays, isValid: datesValid } = useTripDates();
   const [delivery, setDelivery] = useState(true);
   const [setup, setSetup] = useState(false);
   const [protection, setProtection] = useState(true);
@@ -34,8 +33,8 @@ export default function CartPage() {
   const [couponCode, setCouponCode] = useState(null);
   const [useCredit, setUseCredit] = useState(false);
   const [addressId, setAddressId] = useState('');
-  const [preview, setPreview] = useState(null);
-  const [syncError, setSyncError] = useState(null);
+  const [saved, setSaved] = useState({ order: null, preview: null, error: null });
+  const lastSave = useRef(Promise.resolve());
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState(null);
 
@@ -44,32 +43,44 @@ export default function CartPage() {
   const addresses = profile.data?.addresses ?? [];
   const chosenAddress = addressId || addresses[0]?.id || '';
 
+  const order = useMemo(
+    () => ({
+      items: items.map((i) => ({ listingId: i.listingId, qty: i.qty })),
+      startDate,
+      days,
+      fulfilment: { delivery, setup },
+      protection,
+      couponCode,
+      useCredit,
+      eventAddressId: chosenAddress || null,
+    }),
+    [items, startDate, days, delivery, setup, protection, couponCode, useCredit, chosenAddress],
+  );
+
   useEffect(() => {
+    if (submitting || !datesValid) return undefined;
     let active = true;
+    const save = async () => {
+      if (!active) return;
+      try {
+        const preview = await api.put('/cart', order);
+        if (active) setSaved({ order, preview, error: null });
+      } catch (error) {
+        if (active) setSaved((previous) => ({ ...previous, order, error }));
+      }
+    };
     const timer = setTimeout(() => {
-      api
-        .put('/cart', {
-          items: items.map((i) => ({ listingId: i.listingId, qty: i.qty })),
-          startDate,
-          days,
-          fulfilment: { delivery, setup },
-          protection,
-          couponCode,
-          useCredit,
-          eventAddressId: chosenAddress || null,
-        })
-        .then((view) => {
-          if (!active) return;
-          setPreview(view);
-          setSyncError(null);
-        })
-        .catch((err) => active && setSyncError(err));
+      lastSave.current = lastSave.current.then(save);
     }, 300);
     return () => {
       active = false;
       clearTimeout(timer);
     };
-  }, [items, startDate, days, delivery, setup, protection, couponCode, useCredit, chosenAddress]);
+  }, [order, submitting, datesValid]);
+
+  const { preview } = saved;
+  const isSaved = datesValid && saved.order === order;
+  const syncError = datesValid ? saved.error : 'Choose a start date from today onwards, for up to 60 days.';
 
   const handleCheckout = async () => {
     setError(null);
@@ -116,7 +127,7 @@ export default function CartPage() {
 
   const totals = preview?.totals;
   const vendorErrors = preview?.vendors?.filter((v) => v.error) ?? [];
-  const canPay = Boolean(totals) && vendorErrors.length === 0 && Boolean(chosenAddress) && !syncError;
+  const canPay = isSaved && Boolean(totals) && vendorErrors.length === 0 && Boolean(chosenAddress) && !syncError;
 
   return (
     <div className="two-column">
@@ -146,13 +157,7 @@ export default function CartPage() {
             </label>
             <label>
               Days
-              <input
-                type="number"
-                min={1}
-                max={60}
-                value={days}
-                onChange={(e) => setDays(Math.max(1, Number(e.target.value)))}
-              />
+              <input type="number" min={1} max={60} value={days} onChange={(e) => setDays(e.target.value)} />
             </label>
           </div>
 
@@ -288,7 +293,7 @@ export default function CartPage() {
         >
           Escrow Payment Summary
         </h2>
-        <ErrorBanner error={error || syncError} />
+        <ErrorBanner error={error || syncError} reveal={Boolean(error)} />
         {vendorErrors.map((v) => (
           <ErrorBanner key={v.vendorId} error={`${v.businessName}: ${v.error.message}`} />
         ))}
@@ -332,7 +337,7 @@ export default function CartPage() {
             marginTop: '1rem',
           }}
         >
-          {submitting ? 'Opening Razorpay...' : 'Pay with Razorpay'}
+          {submitting ? 'Opening Razorpay...' : datesValid && !isSaved ? 'Updating prices...' : 'Pay with Razorpay'}
         </button>
         <small className="muted">
           Money is held in escrow until delivery. The deposit comes back after a good return.

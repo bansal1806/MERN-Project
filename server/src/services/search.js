@@ -75,6 +75,8 @@ export async function searchListings(params) {
             quantity: 1,
             pricePerDay: 1,
             depositPerUnit: 1,
+            minDays: 1,
+            maxDays: 1,
             priceFrom: 1,
             priceTo: 1,
             priceUnit: 1,

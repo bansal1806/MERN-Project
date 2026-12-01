@@ -8,9 +8,18 @@ import { priceBooking } from './pricing.js';
 import { assertAvailable } from './availability.js';
 import { computeCancellation } from './cancellation.js';
 import { bookingRole } from './access.js';
-import { transition } from './stateMachine.js';
+import { saveFromStatus, transition } from './stateMachine.js';
+import { bumpCatalog } from './cache.js';
+import { notify } from './notify.js';
 import { evaluateCoupon, redeemCoupon, splitAcross } from './coupon.js';
-import { createOrderFor, markOrderPaid, queuePayout, refundBooking, returnCredit } from './payment.js';
+import {
+  createOrderFor,
+  markOrderPaid,
+  queuePayout,
+  refundBooking,
+  returnCredit,
+  stopUnpaidPayouts,
+} from './payment.js';
 
 export { transition };
 
@@ -272,6 +281,7 @@ export async function rejectBooking(vendor, bookingId, user, reason) {
     vendorAmount: 0,
     creditAmount: 0,
   };
+  await saveFromStatus(booking, 'pending_vendor');
   await refundWithCredit(booking, booking.amounts.total, 'Vendor rejected the request');
   await booking.save();
   return booking;
@@ -290,7 +300,7 @@ export async function markDelivered(vendor, bookingId, user, photos = []) {
   );
   booking.handover.deliveryPhotos = photos;
   booking.handover.deliveredAt = new Date();
-  await booking.save();
+  await saveFromStatus(booking, 'confirmed');
   return booking;
 }
 
@@ -452,38 +462,62 @@ export async function disputeClaim(user, bookingId, { message, evidence = [] }) 
 }
 
 async function addStrike(vendorId, bookingId) {
-  const vendor = await Vendor.findById(vendorId);
+  const vendor = await Vendor.findByIdAndUpdate(
+    vendorId,
+    { $push: { strikes: { at: new Date(), bookingId } } },
+    { returnDocument: 'after' },
+  );
   const since = Date.now() - settings.strikeWindowDays * DAY;
-  vendor.strikes.push({ at: new Date(), bookingId });
   const recent = vendor.strikes.filter((s) => s.at.getTime() >= since).length;
   if (recent >= settings.strikesToSuspend) {
     vendor.status = 'suspended';
     vendor.statusReason = `${recent} cancellations in ${settings.strikeWindowDays} days`;
+    await vendor.save();
     await Listing.updateMany({ vendorId, status: 'active' }, { status: 'paused' });
+    await bumpCatalog();
+    await notify(vendor.userId, {
+      type: 'vendor',
+      title: 'Vendor account suspended',
+      body: vendor.statusReason,
+      link: '/vendor',
+    });
   }
-  await vendor.save();
 }
 
 export async function cancelBooking(user, bookingId, reason) {
+  const { role, paid, result } = await runInTransaction(async (session) => {
+    const found = await Booking.findById(bookingId).session(session);
+    if (!found) throw new AppError(404, 'BOOKING_NOT_FOUND', 'Booking not found');
+
+    const by = await bookingRole(user, found);
+    if (by !== 'customer' && by !== 'vendor') throw new AppError(404, 'BOOKING_NOT_FOUND', 'Booking not found');
+    if (!['pending_vendor', 'awaiting_payment', 'confirmed'].includes(found.status)) {
+      throw new AppError(409, 'CANNOT_CANCEL', 'This booking can no longer be cancelled');
+    }
+    if (by === 'vendor' && found.status === 'pending_vendor') {
+      throw new AppError(409, 'USE_REJECT', 'Reject the request instead of cancelling it');
+    }
+    const payoutSent = Payment.exists({ kind: 'payout', bookingId, status: 'success' }).session(session);
+    if (by === 'vendor' && (await payoutSent)) {
+      throw new AppError(
+        409,
+        'PAYOUT_ALREADY_SENT',
+        'You have already been paid for part of this booking. Contact our team to cancel it',
+      );
+    }
+
+    const isPaid = Boolean(found.payment?.paymentId);
+    const amounts = isPaid
+      ? computeCancellation({ booking: found, by })
+      : { refundAmount: 0, vendorAmount: 0, creditAmount: 0 };
+    transition(found, 'cancelled', user._id, `Cancelled by ${by}: ${reason}`);
+    found.cancellation = { by, reason, at: new Date(), ...amounts };
+    await stopUnpaidPayouts(bookingId, session);
+    await found.save({ session });
+    return { role: by, paid: isPaid, result: amounts };
+  });
+
   const booking = await Booking.findById(bookingId);
-  if (!booking) throw new AppError(404, 'BOOKING_NOT_FOUND', 'Booking not found');
-
-  const role = await bookingRole(user, booking);
-  if (role !== 'customer' && role !== 'vendor') throw new AppError(404, 'BOOKING_NOT_FOUND', 'Booking not found');
-  if (!['pending_vendor', 'awaiting_payment', 'confirmed'].includes(booking.status)) {
-    throw new AppError(409, 'CANNOT_CANCEL', 'This booking can no longer be cancelled');
-  }
-  if (role === 'vendor' && booking.status === 'pending_vendor') {
-    throw new AppError(409, 'USE_REJECT', 'Reject the request instead of cancelling it');
-  }
-
-  const paid = Boolean(booking.payment?.paymentId);
-  const result = paid
-    ? computeCancellation({ booking, by: role })
-    : { refundAmount: 0, vendorAmount: 0, creditAmount: 0 };
-  transition(booking, 'cancelled', user._id, `Cancelled by ${role}: ${reason}`);
-  booking.cancellation = { by: role, reason, at: new Date(), ...result };
-
   const ratio = !paid || booking.amounts.total === 0 ? 1 : Math.min(1, result.refundAmount / booking.amounts.total);
   await refundWithCredit(booking, result.refundAmount, `Cancelled by ${role}`, ratio);
   if (result.creditAmount > 0) await returnCredit(booking, result.creditAmount, 'Vendor cancellation credit');
