@@ -1,5 +1,5 @@
-import { useCallback, useState } from 'react';
-import { useLocation, useNavigate } from 'react-router-dom';
+import { useCallback, useContext, useState } from 'react';
+import { useLocation } from 'react-router-dom';
 import {
   BarChart3,
   Store,
@@ -31,7 +31,10 @@ import {
 } from 'recharts';
 import { api, apiList } from '../services/api';
 import { useResource } from '../hooks/useResource';
+import { useSocketEvent } from '../hooks/useSocketEvent';
 import { useUi } from '../hooks/useUi';
+import { AdminChangedContext } from '../context/contexts';
+import DashboardLayout from '../components/DashboardLayout';
 import {
   dateRange,
   daysFromToday,
@@ -44,20 +47,62 @@ import {
 } from '../utils/format';
 import { Empty, ErrorBanner, Loading, StatusPill } from '../components/Feedback';
 
-const TABS = [
-  { id: 'reports', label: 'Reports', icon: BarChart3 },
-  { id: 'vendors', label: 'Vendor KYC', icon: Store },
-  { id: 'listings', label: 'Listings', icon: Package },
-  { id: 'disputes', label: 'Disputes', icon: Scale },
-  { id: 'bookings', label: 'Bookings', icon: ClipboardList },
-  { id: 'payouts', label: 'Payouts', icon: Wallet },
-  { id: 'payments', label: 'Payments', icon: CreditCard },
-  { id: 'categories', label: 'Categories', icon: FolderTree },
-  { id: 'coupons', label: 'Coupons', icon: Tag },
-  { id: 'users', label: 'Users', icon: Users },
-  { id: 'settings', label: 'Settings', icon: Settings },
-  { id: 'audit', label: 'Audit log', icon: History },
+const GROUPS = [
+  {
+    title: 'Overview',
+    items: [
+      { id: 'reports', label: 'Reports', icon: BarChart3, description: 'Bookings, revenue and platform health.' },
+    ],
+  },
+  {
+    title: 'Bookings and money',
+    items: [
+      {
+        id: 'bookings',
+        label: 'Bookings',
+        icon: ClipboardList,
+        description: 'Every booking, plus checks for new vendors.',
+      },
+      {
+        id: 'disputes',
+        label: 'Disputes',
+        icon: Scale,
+        description: 'Compare the photos and decide how to split the deposit.',
+      },
+      { id: 'payouts', label: 'Payouts', icon: Wallet, description: 'Release money that is owed to vendors.' },
+      { id: 'payments', label: 'Payments', icon: CreditCard, description: 'Payments, refunds and Razorpay events.' },
+    ],
+  },
+  {
+    title: 'Marketplace',
+    items: [
+      {
+        id: 'vendors',
+        label: 'Vendor KYC',
+        shortLabel: 'Vendors',
+        icon: Store,
+        description: 'Check documents and approve vendors.',
+      },
+      { id: 'listings', label: 'Listings', icon: Package, description: 'Review listings and choose which to feature.' },
+      { id: 'categories', label: 'Categories', icon: FolderTree, description: 'Organise what customers can browse.' },
+      {
+        id: 'coupons',
+        label: 'Coupons',
+        icon: Tag,
+        description: 'Create discounts and track how often they are used.',
+      },
+    ],
+  },
+  {
+    title: 'System',
+    items: [
+      { id: 'users', label: 'Users', icon: Users, description: 'Find accounts and block or unblock them.' },
+      { id: 'settings', label: 'Settings', icon: Settings, description: 'Change platform fees, limits and rules.' },
+      { id: 'audit', label: 'Audit log', icon: History, description: 'See which admin changed what, and when.' },
+    ],
+  },
 ];
+const QUICK_IDS = ['reports', 'vendors', 'bookings', 'disputes'];
 
 const RATE_KEYS = [
   'commissionRental',
@@ -93,11 +138,13 @@ const COUNT_KEYS = [
 function useAction() {
   const [error, setError] = useState(null);
   const { toast, ask } = useUi();
+  const onAdminChanged = useContext(AdminChangedContext);
   const run = async (fn, success) => {
     setError(null);
     try {
       await fn();
       toast(success);
+      onAdminChanged();
       return true;
     } catch (err) {
       setError(err);
@@ -116,6 +163,16 @@ function Feedback({ action, resource }) {
 }
 
 const humanize = (key) => key.replace(/([A-Z])/g, ' $1').replace(/^./, (c) => c.toUpperCase());
+
+const CHART_DETAILS = {
+  formatter: (value, label) => [rupees(value * 100), label],
+  itemStyle: { color: 'var(--color-ink)' },
+  contentStyle: {
+    backgroundColor: 'var(--color-surface)',
+    borderColor: 'var(--color-line)',
+    borderRadius: '0.75rem',
+  },
+};
 
 function Reports() {
   const [from, setFrom] = useState(() => daysFromToday(-30));
@@ -185,8 +242,8 @@ function Reports() {
                 <CartesianGrid strokeDasharray="3 3" stroke="var(--color-line)" />
                 <XAxis dataKey="period" fontSize={11} />
                 <YAxis fontSize={11} />
-                <Tooltip />
-                <Legend />
+                <Tooltip {...CHART_DETAILS} />
+                <Legend formatter={(label) => <span className="text-ink-soft">{label}</span>} />
                 <Line type="monotone" dataKey="GMV" stroke="var(--color-marigold-600)" strokeWidth={2} dot={false} />
                 <Line type="monotone" dataKey="Revenue" stroke="var(--color-success-700)" strokeWidth={2} dot={false} />
               </LineChart>
@@ -206,7 +263,7 @@ function Reports() {
                 <CartesianGrid strokeDasharray="3 3" stroke="var(--color-line)" />
                 <XAxis dataKey="name" fontSize={11} />
                 <YAxis fontSize={11} />
-                <Tooltip />
+                <Tooltip {...CHART_DETAILS} />
                 <Bar dataKey="Rent" fill="var(--color-marigold-600)" radius={[4, 4, 0, 0]} />
               </BarChart>
             </ResponsiveContainer>
@@ -1359,33 +1416,40 @@ const VIEWS = {
   audit: Audit,
 };
 
+async function loadCounts() {
+  const waiting = (endpoint, query) => apiList(endpoint, { query: { ...query, limit: 1 } }).then((r) => r.meta.total);
+  const [vendors, listings, disputes, payouts] = await Promise.all([
+    waiting('/admin/vendors', { status: 'pending' }),
+    waiting('/admin/listings', { status: 'pending_review' }),
+    waiting('/admin/disputes', { status: 'open' }),
+    waiting('/admin/payouts', { status: 'pending' }),
+  ]);
+  return { vendors, listings, disputes, payouts };
+}
+
 export default function AdminPage() {
   const location = useLocation();
-  const navigate = useNavigate();
   const segment = location.pathname.split('/').filter(Boolean)[1];
-  const tab = VIEWS[segment] ? segment : 'reports';
-  const setTab = (id) => navigate(id === 'reports' ? '/admin' : `/admin/${id}`);
-  const View = VIEWS[tab];
+  const active = VIEWS[segment] ? segment : 'reports';
+  const View = VIEWS[active];
+  const { data: counts, reload: refreshCounts } = useResource(loadCounts, {});
+  useSocketEvent('notification:new', refreshCounts);
+
   return (
-    <div className="stack">
-      <div className="panel-box mb-0">
-        <h1 className="panel-title big">Utsav Rent admin</h1>
-        <div className="segmented wrap" role="tablist">
-          {TABS.map(({ id, label, icon: Icon }) => (
-            <button
-              key={id}
-              type="button"
-              role="tab"
-              aria-selected={tab === id}
-              className={tab === id ? 'active' : ''}
-              onClick={() => setTab(id)}
-            >
-              <Icon size={14} /> {label}
-            </button>
-          ))}
-        </div>
-      </div>
-      <View />
-    </div>
+    <AdminChangedContext.Provider value={refreshCounts}>
+      <DashboardLayout
+        name="Admin"
+        title="Admin panel"
+        subtitle="Utsav Rent operations"
+        basePath="/admin"
+        homeId="reports"
+        groups={GROUPS}
+        quickIds={QUICK_IDS}
+        active={active}
+        counts={counts}
+      >
+        <View />
+      </DashboardLayout>
+    </AdminChangedContext.Provider>
   );
 }

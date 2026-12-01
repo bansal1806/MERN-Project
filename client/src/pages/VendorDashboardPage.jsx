@@ -27,20 +27,74 @@ import { useUi } from '../hooks/useUi';
 import { dateRange, daysFromToday, imageOf, itemsTitle, rupees, shortDate, toPaise } from '../utils/format';
 import { Empty, ErrorBanner, Loading, StatusPill } from '../components/Feedback';
 import PhotoUploader from '../components/PhotoUploader';
+import DashboardLayout from '../components/DashboardLayout';
 import ChatPanel from '../components/ChatPanel';
 import DisputePanel from '../components/DisputePanel';
 import AddressSearch from '../components/AddressSearch';
 import ListingEditor from '../components/ListingEditor';
 
-const TABS = [
-  { id: 'home', label: 'Today', icon: LayoutDashboard },
-  { id: 'earnings', label: 'Earnings', icon: IndianRupee },
-  { id: 'orders', label: 'Orders', icon: ClipboardList },
-  { id: 'listings', label: 'Listings', icon: Package },
-  { id: 'calendar', label: 'Calendar', icon: CalendarDays },
-  { id: 'quotes', label: 'Quote requests', icon: FileText },
-  { id: 'profile', label: 'Shop profile', icon: UserCog },
+const GROUPS = [
+  {
+    title: 'Work',
+    items: [
+      {
+        id: 'home',
+        label: 'Today',
+        icon: LayoutDashboard,
+        description: 'New requests, deliveries and pickups that need you.',
+      },
+      {
+        id: 'orders',
+        label: 'Orders',
+        icon: ClipboardList,
+        description: 'Accept orders, then record deliveries and returns.',
+      },
+      {
+        id: 'quotes',
+        label: 'Quote requests',
+        shortLabel: 'Quotes',
+        icon: FileText,
+        description: 'Send prices for events near you.',
+      },
+    ],
+  },
+  {
+    title: 'Shop',
+    items: [
+      {
+        id: 'listings',
+        label: 'Listings',
+        icon: Package,
+        description: 'Add items and update prices, photos and stock.',
+      },
+      {
+        id: 'calendar',
+        label: 'Calendar',
+        icon: CalendarDays,
+        description: 'See your stock and block days you are not available.',
+      },
+      {
+        id: 'profile',
+        label: 'Shop profile',
+        icon: UserCog,
+        description: 'Update your shop, service area and payout details.',
+      },
+    ],
+  },
+  {
+    title: 'Money',
+    items: [
+      {
+        id: 'earnings',
+        label: 'Earnings',
+        icon: IndianRupee,
+        description: 'What you have been paid and what is still to come.',
+      },
+    ],
+  },
 ];
+const SECTION_IDS = GROUPS.flatMap((group) => group.items.map((item) => item.id));
+const QUICK_IDS = ['home', 'orders', 'listings', 'quotes'];
 const MIN_PHOTOS = 3;
 const PATH_TABS = { bookings: 'orders', requirements: 'quotes' };
 
@@ -48,7 +102,7 @@ function useVendorTab() {
   const location = useLocation();
   const parts = location.pathname.split('/').filter(Boolean);
   const first = parts[1] ?? '';
-  const tab = PATH_TABS[first] ?? (TABS.some((t) => t.id === first) ? first : 'home');
+  const tab = PATH_TABS[first] ?? (SECTION_IDS.includes(first) ? first : 'home');
   return { tab, focusId: parts[2] ?? null };
 }
 
@@ -360,7 +414,7 @@ function OrderCard({ booking, focused, onDone, setError, onChat, onDispute }) {
   );
 }
 
-function Orders({ focusId, onChat, onDispute }) {
+function Orders({ focusId, onChat, onDispute, onChanged }) {
   const [error, setError] = useState(null);
   const load = useCallback(() => apiList('/vendor/bookings', { query: { limit: 50 } }), []);
   const orders = useResource(load, { items: [], meta: {} });
@@ -384,7 +438,10 @@ function Orders({ focusId, onChat, onDispute }) {
           key={b.id}
           booking={b}
           focused={b.id === focusId}
-          onDone={reload}
+          onDone={() => {
+            reload();
+            onChanged();
+          }}
           setError={setError}
           onChat={onChat}
           onDispute={onDispute}
@@ -780,16 +837,22 @@ function ShopProfile({ vendor, onSaved }) {
   );
 }
 
+async function loadCounts() {
+  const { meta } = await apiList('/vendor/bookings', { query: { status: 'pending_vendor', limit: 1 } });
+  return { orders: meta.total };
+}
+
 export default function VendorDashboardPage() {
   const { tab, focusId } = useVendorTab();
   const navigate = useNavigate();
-  const setTab = (id) => navigate(id === 'home' ? '/vendor' : `/vendor/${id}`);
   const [chat, setChat] = useState(null);
   const [disputeOf, setDisputeOf] = useState(null);
   const loadVendor = useCallback(() => api.get('/vendors/me'), []);
   const vendor = useResource(loadVendor);
   const loadCategories = useCallback(() => api.get('/categories'), []);
   const categories = useResource(loadCategories, []);
+  const { data: counts, reload: refreshCounts } = useResource(loadCounts, {});
+  useSocketEvent('booking:status', refreshCounts);
 
   if (vendor.loading) return <Loading label="Loading your vendor account..." />;
   if (vendor.error) {
@@ -814,40 +877,25 @@ export default function VendorDashboardPage() {
     });
 
   return (
-    <div className="stack">
-      <div className="panel-box mb-0">
-        <div className="booking-head">
-          <div>
-            <h1 className="panel-title big mb-0">{v.businessName}</h1>
-            <p className="muted">
-              {v.ratingAvg ? `${v.ratingAvg}★ (${v.ratingCount} reviews)` : 'No reviews yet'} • Service radius{' '}
-              {v.serviceRadiusKm} km
-            </p>
-          </div>
-          <StatusPill status={v.status} />
-        </div>
-        <div className="segmented" role="tablist">
-          {TABS.map(({ id, label, icon: Icon }) => (
-            <button
-              key={id}
-              type="button"
-              role="tab"
-              aria-selected={tab === id}
-              className={tab === id ? 'active' : ''}
-              onClick={() => setTab(id)}
-            >
-              <Icon size={14} /> {label}
-            </button>
-          ))}
-        </div>
-      </div>
-
+    <DashboardLayout
+      name="Vendor"
+      title={v.businessName}
+      subtitle={`${v.ratingAvg ? `${v.ratingAvg}★ (${v.ratingCount})` : 'No reviews yet'} • ${v.serviceRadiusKm} km radius`}
+      status={<StatusPill status={v.status} />}
+      basePath="/vendor"
+      homeId="home"
+      groups={GROUPS}
+      quickIds={QUICK_IDS}
+      active={tab}
+      counts={counts}
+    >
       {tab === 'home' && <Home onOpenOrder={(b) => navigate(`/vendor/bookings/${b.id}`)} />}
       {tab === 'earnings' && <Earnings />}
       {tab === 'orders' && (
         <Orders
           focusId={focusId}
           onChat={openChat}
+          onChanged={refreshCounts}
           onDispute={(b) => setDisputeOf({ id: b.id, title: `Dispute for ${b.bookingNo}` })}
         />
       )}
@@ -860,6 +908,6 @@ export default function VendorDashboardPage() {
         <DisputePanel bookingId={disputeOf.id} title={disputeOf.title} onClose={() => setDisputeOf(null)} />
       )}
       {chat && <ChatPanel threadId={chat.id} title={chat.title} onClose={() => setChat(null)} />}
-    </div>
+    </DashboardLayout>
   );
 }

@@ -116,7 +116,8 @@ test('admin dashboards load and every admin tab opens', async ({ page }) => {
     'Settings',
     'Audit log',
   ]) {
-    await page.getByRole('tab', { name: tab }).click();
+    await page.getByRole('navigation', { name: 'Admin menu' }).getByRole('link', { name: tab }).click();
+    await expect(page.getByRole('heading', { level: 1, name: tab })).toBeVisible();
     await expect(page.locator('.banner-error')).toHaveCount(0);
   }
   await expect(page).toHaveURL(/\/admin\/audit/);

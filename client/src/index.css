@@ -1512,6 +1512,7 @@
 
   .chart-box {
     width: 100%;
+    overflow-x: clip;
     min-height: 260px;
   }
 
@@ -1839,6 +1840,28 @@
     box-shadow: var(--shadow-lift);
   }
 
+  @media (max-width: 860px) {
+    body:has(.dashboard) :is(.nav-links, .brand-name) {
+      display: none;
+    }
+
+    body:has(.dashboard) .header-container {
+      flex-wrap: nowrap;
+      gap: 0.75rem;
+    }
+
+    body:has(.dashboard) .header-actions {
+      min-width: 0;
+    }
+
+    body:has(.dashboard) .user-chip {
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+  }
+
   .modal-dialog::backdrop {
     background-color: rgba(58, 12, 24, 0.55);
   }
@@ -1869,6 +1892,18 @@
     flex: 1;
     justify-content: center;
     padding-inline: 0.4rem;
+  }
+
+  body:has(.dashboard) :is(.header-container, .main-container) {
+    max-width: 1440px;
+  }
+
+  html:has(.dashboard) {
+    scroll-padding-block: 5rem 6rem;
+  }
+
+  .dashboard-menu {
+    max-width: 26rem;
   }
 
   .field-error {
