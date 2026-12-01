@@ -11,7 +11,7 @@ function renderPage(saveSession = vi.fn()) {
       <MemoryRouter initialEntries={['/auth']}>
         <Routes>
           <Route path="/auth" element={<AuthPage />} />
-          <Route path="/" element={<p>Home page</p>} />
+          <Route path="/browse" element={<p>Browse page</p>} />
         </Routes>
       </MemoryRouter>
     </AuthContext.Provider>,
@@ -28,7 +28,7 @@ function mockFetch(user) {
 }
 
 describe('AuthPage', () => {
-  it('logs a customer in and goes to the home page', async () => {
+  it('logs a customer in and goes to browse', async () => {
     const fetchMock = mockFetch({ id: 'u1', name: 'Aarav', role: 'customer' });
     const saveSession = renderPage();
     const user = userEvent.setup();
@@ -41,7 +41,7 @@ describe('AuthPage', () => {
     const [url, options] = fetchMock.mock.calls[0];
     expect(url).toMatch(/\/auth\/login$/);
     expect(JSON.parse(options.body)).toMatchObject({ email: 'aarav@example.com', password: 'Secret123!' });
-    expect(await screen.findByText('Home page')).toBeInTheDocument();
+    expect(await screen.findByText('Browse page')).toBeInTheDocument();
   });
 
   it('requires consent before registering and sends it to the server', async () => {

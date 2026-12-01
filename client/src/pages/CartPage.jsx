@@ -107,7 +107,7 @@ export default function CartPage() {
         <ShoppingBag size={42} color="var(--color-ink-muted)" />
         <h2 style={{ fontSize: '1.25rem', fontWeight: '800' }}>Your Rental Cart is Empty</h2>
         <p className="muted">Browse backdrops, stage lights, seating, and catering gear in Jaipur.</p>
-        <Link to="/" className="btn-primary">
+        <Link to="/browse" className="btn-primary">
           Explore Catalog
         </Link>
       </div>

@@ -23,7 +23,7 @@ const EMPTY_FORM = {
 
 export default function AuthPage() {
   const [searchParams] = useSearchParams();
-  const [isRegister, setIsRegister] = useState(false);
+  const [isRegister, setIsRegister] = useState(() => searchParams.get('mode') === 'register');
   const [role, setRole] = useState(searchParams.get('role') || 'customer');
   const [form, setForm] = useState(EMPTY_FORM);
   const [error, setError] = useState(null);
@@ -60,7 +60,7 @@ export default function AuthPage() {
       if (data.user.role === 'vendor')
         navigate(data.user.vendorStatus === 'approved' ? '/vendor' : '/vendor/onboarding');
       else if (data.user.role === 'admin') navigate('/admin');
-      else navigate(searchParams.get('next') || '/');
+      else navigate(searchParams.get('next') || '/browse');
     } catch (err) {
       setError(err);
     } finally {
@@ -69,7 +69,7 @@ export default function AuthPage() {
   };
 
   if (signedInOnArrival && user) {
-    const home = { vendor: '/vendor', admin: '/admin' }[user.role] ?? '/';
+    const home = { vendor: '/vendor', admin: '/admin' }[user.role] ?? '/browse';
     return <Navigate to={searchParams.get('next') || home} replace />;
   }
 
@@ -223,8 +223,16 @@ export default function AuthPage() {
             <label className="consent">
               <input type="checkbox" checked={form.consent} onChange={field('consent')} required />
               <span>
-                I agree to the Utsav Rent terms and privacy policy, and consent to my data being used to provide
-                bookings, as required by India's Digital Personal Data Protection Act, 2023.
+                I agree to the Utsav Rent{' '}
+                <a href="/terms" target="_blank" rel="noreferrer">
+                  terms
+                </a>{' '}
+                and{' '}
+                <a href="/privacy" target="_blank" rel="noreferrer">
+                  privacy policy
+                </a>
+                , and consent to my data being used to provide bookings, as required by India's Digital Personal Data
+                Protection Act, 2023.
               </span>
             </label>
           )}
@@ -275,7 +283,7 @@ export default function AuthPage() {
             fontSize: '0.75rem',
           }}
         >
-          <Link to="/">Continue browsing without an account</Link>
+          <Link to="/browse">Continue browsing without an account</Link>
         </p>
       </div>
     </div>

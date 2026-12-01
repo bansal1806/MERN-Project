@@ -1,5 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { Search, Calendar, MapPin, ShoppingCart, Check, Star, SlidersHorizontal, Map, LayoutGrid } from 'lucide-react';
 import { useAuth } from '../hooks/useAuth';
 import { useCart } from '../hooks/useCart';
@@ -14,13 +14,19 @@ import AddressSearch from '../components/AddressSearch';
 const ResultsMap = lazy(() => import('../components/ResultsMap'));
 const RADII = [5, 10, 25, 50];
 
-export default function HomePage() {
+export default function BrowsePage() {
+  const [params] = useSearchParams();
   const { user } = useAuth();
   const { addItem } = useCart();
-  const [category, setCategory] = useState('');
-  const [searchTerm, setSearchTerm] = useState('');
-  const [query, setQuery] = useState('');
-  const [dates, setDates] = useState({ startDate: '', endDate: '' });
+  const [category, setCategory] = useState(() => params.get('category') ?? '');
+  const [searchTerm, setSearchTerm] = useState(() => params.get('q') ?? '');
+  const [query, setQuery] = useState(searchTerm);
+  const [dates, setDates] = useState(() => {
+    const date = params.get('date') ?? '';
+    return { startDate: date, endDate: date };
+  });
+  const [requestedVenue] = useState(() => params.get('venue') ?? '');
+  const [venueNote, setVenueNote] = useState('');
   const [sort, setSort] = useState('distance');
   const [addedId, setAddedId] = useState(null);
   const [venue, setVenue] = useState(null);
@@ -41,6 +47,23 @@ export default function HomePage() {
     const timer = setTimeout(() => setPrice(priceInput), 500);
     return () => clearTimeout(timer);
   }, [priceInput]);
+
+  useEffect(() => {
+    if (requestedVenue.length < 3) return undefined;
+    let active = true;
+    api
+      .get('/geocode', { q: requestedVenue })
+      .then(({ results }) => {
+        if (!active) return;
+        const [match] = results;
+        if (match) setVenue({ lat: match.lat, lng: match.lng, label: match.label.split(',').slice(0, 2).join(',') });
+        else setVenueNote(`We couldn’t find “${requestedVenue}”. Try a nearby area.`);
+      })
+      .catch(() => active && setVenueNote(`We couldn’t look up “${requestedVenue}”. Please search for it again.`));
+    return () => {
+      active = false;
+    };
+  }, [requestedVenue]);
 
   const home = user?.addresses?.find((a) => a.location)?.location?.coordinates;
   const lng = venue ? venue.lng : home ? home[0] : JAIPUR_CENTER.lng;
@@ -166,6 +189,11 @@ export default function HomePage() {
         </div>
 
         <div className="venue-row">
+          {venueNote && !venue && (
+            <p role="status" className="warn mb-2">
+              {venueNote}
+            </p>
+          )}
           <AddressSearch
             placeholder="Event venue, e.g. Birla Auditorium or Malviya Nagar"
             onPick={(r) => setVenue({ lat: r.lat, lng: r.lng, label: r.label.split(',').slice(0, 2).join(',') })}

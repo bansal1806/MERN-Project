@@ -72,7 +72,7 @@ test('customer searches, books and pays, then the vendor delivers and the deposi
 
 test('a damage claim can be disputed with photos and resolved by an admin', async ({ page }) => {
   await login(page, 'aarav@utsavrent.in', 'customer');
-  await page.goto('/');
+  await page.goto('/browse');
   await page.getByLabel('Search listings').fill('fairy');
   await page
     .getByRole('link', { name: /Warm String Fairy Lights/ })

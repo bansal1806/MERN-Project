@@ -35,6 +35,8 @@ async function send(endpoint, { method = 'GET', body, query, headers } = {}) {
   });
 }
 
+const NO_REFRESH = ['/auth/login', '/auth/register', '/auth/refresh', '/auth/logout'];
+
 let refreshing = null;
 
 async function refreshSession() {
@@ -49,7 +51,7 @@ async function refreshSession() {
 
 export async function apiRequest(endpoint, options = {}) {
   let res = await send(endpoint, options);
-  const canRetry = res.status === 401 && !endpoint.startsWith('/auth/');
+  const canRetry = res.status === 401 && !NO_REFRESH.includes(endpoint);
   if (canRetry && (await refreshSession())) res = await send(endpoint, options);
 
   const json = await res.json().catch(() => ({}));
