@@ -1,8 +1,11 @@
 import { Booking, Listing, User, Vendor, VendorApplication } from '../models/index.js';
 import { AppError } from '../utils/AppError.js';
+import { applyChanges } from '../utils/changes.js';
 import { ok } from '../utils/respond.js';
 import { randomId } from '../utils/crypto.js';
 import { hashPassword, verifyPassword } from '../utils/password.js';
+import { runInTransaction } from '../utils/transaction.js';
+import { assertAnotherAdmin } from '../services/accounts.js';
 import { clearSession, revokeAllForUser, startSession } from '../services/tokens.js';
 
 const OPEN_STATUSES = [
@@ -20,7 +23,10 @@ export function getMe(req, res) {
 }
 
 export async function updateMe(req, res) {
-  Object.assign(req.user, req.body);
+  if (req.body.phone === null && req.user.phone && req.user.role === 'vendor') {
+    throw new AppError(400, 'PHONE_REQUIRED', 'Vendors need a mobile number so that customers can contact them');
+  }
+  applyChanges(req.user, req.body);
   await req.user.save();
   ok(res, req.user);
 }
@@ -62,15 +68,18 @@ export async function deleteMe(req, res) {
 
   await VendorApplication.deleteMany({ userId: user._id });
 
-  user.name = 'Deleted user';
-  user.email = `deleted-${user.id}@deleted.utsavrent.in`;
-  user.phone = undefined;
-  user.avatarUrl = undefined;
-  user.addresses = [];
-  user.passwordHash = await hashPassword(randomId(24));
-  user.status = 'deleted';
-  user.deletionRequestedAt = new Date();
-  await user.save();
+  const removed = {
+    name: 'Deleted user',
+    email: `deleted-${user.id}@deleted.utsavrent.in`,
+    addresses: [],
+    passwordHash: await hashPassword(randomId(24)),
+    status: 'deleted',
+    deletionRequestedAt: new Date(),
+  };
+  await runInTransaction(async (session) => {
+    if (user.role === 'admin') await assertAnotherAdmin(user, session);
+    await User.updateOne({ _id: user._id }, { $set: removed, $unset: { phone: 1, avatarUrl: 1 } }, { session });
+  });
 
   await revokeAllForUser(user._id);
   clearSession(res);

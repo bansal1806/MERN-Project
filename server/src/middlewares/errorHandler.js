@@ -16,7 +16,7 @@ function normalize(err) {
     apiError.details = err.issues.map((i) => ({ path: i.path.join('.'), message: i.message }));
     return apiError;
   }
-  if (err instanceof mongoose.Error.VersionError) {
+  if (err instanceof mongoose.Error.VersionError || err instanceof mongoose.Error.DocumentNotFoundError) {
     return new AppError(409, 'CONFLICT', 'This was changed at the same time somewhere else. Please try again.');
   }
   if (err instanceof mongoose.Error.CastError) return new AppError(400, 'INVALID_ID', `Invalid ${err.path}`);

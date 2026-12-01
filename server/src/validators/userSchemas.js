@@ -14,8 +14,8 @@ const addressInput = z.object({
 
 export const updateMeSchema = z.object({
   name: z.string().trim().min(1).max(80).optional(),
-  phone: phoneSchema.optional(),
-  avatarUrl: z.url().optional(),
+  phone: phoneSchema.nullable().optional(),
+  avatarUrl: z.url().nullable().optional(),
   addresses: z.array(addressInput).max(10).optional(),
 });
 

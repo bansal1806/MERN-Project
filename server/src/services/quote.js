@@ -9,6 +9,7 @@ import { createOrderFor } from './payment.js';
 import { notify } from './notify.js';
 
 export const MAX_COUNTERS = 3;
+const OPEN_STATUSES = ['sent', 'countered'];
 
 const rupees = (paise) => `₹${(paise / 100).toLocaleString('en-IN')}`;
 
@@ -129,6 +130,40 @@ function currentAmount(quote) {
   return lastRound(quote).amount;
 }
 
+function countersUsed(quote) {
+  return quote.rounds.filter((round) => !round.agreed).length - 1;
+}
+
+function assertOpen(quote, requirement) {
+  if (!OPEN_STATUSES.includes(quote.status) || requirement.status !== 'open' || requirement.expiresAt < new Date()) {
+    throw new AppError(409, 'QUOTE_CLOSED', 'This quote can no longer be changed');
+  }
+}
+
+async function changeQuote(quote, update) {
+  const changed = await Quote.findOneAndUpdate(
+    { _id: quote._id, status: { $in: OPEN_STATUSES }, rounds: { $size: quote.rounds.length } },
+    update,
+    { returnDocument: 'after', runValidators: true },
+  );
+  if (!changed) throw new AppError(409, 'QUOTE_CHANGED', 'This quote has just changed. Refresh and try again');
+  return changed;
+}
+
+async function tellOtherSide({ side, requirement, vendor }, payload, { title, body }) {
+  const toVendor = side === 'customer';
+  const userId = toVendor ? vendor.userId : requirement.postedBy;
+  const data = { ...payload, requirementId: requirement.id, by: side };
+  emitToUser(userId, 'quote:updated', data);
+  await notify(userId, {
+    type: 'quote',
+    title,
+    body,
+    link: toVendor ? `/vendor/quotes/${payload.quoteId}` : `/requirements/${requirement.id}`,
+    data,
+  });
+}
+
 export async function sendQuote(vendor, requirementId, { amount, message, listingId }) {
   const requirement = await Requirement.findById(requirementId);
   if (!requirement || requirement.status !== 'open' || requirement.expiresAt < new Date()) {
@@ -169,49 +204,73 @@ async function loadQuoteFor(user, quoteId) {
 }
 
 export async function counterQuote(user, quoteId, { amount, message }) {
-  const { quote, requirement, vendor, side } = await loadQuoteFor(user, quoteId);
-  if (!['sent', 'countered'].includes(quote.status) || requirement.status !== 'open') {
-    throw new AppError(409, 'QUOTE_CLOSED', 'This quote can no longer be changed');
-  }
+  const context = await loadQuoteFor(user, quoteId);
+  const { quote, requirement, vendor, side } = context;
+  assertOpen(quote, requirement);
   if (lastRound(quote).by === side) throw new AppError(409, 'NOT_YOUR_TURN', 'Wait for the other side to respond');
-  if (quote.rounds.length - 1 >= MAX_COUNTERS) {
+  if (lastRound(quote).agreed) {
+    throw new AppError(409, 'PRICE_AGREED', 'The vendor agreed to your price. Accept and pay, or decline the quote');
+  }
+  if (countersUsed(quote) >= MAX_COUNTERS) {
     throw new AppError(
       409,
       'MAX_ROUNDS',
-      `Only ${MAX_COUNTERS} counter-offers are allowed; accept or reject this quote`,
+      `Only ${MAX_COUNTERS} counter-offers are allowed. ${side === 'vendor' ? "Agree to the customer's price or decline" : 'Accept this price or decline'}`,
     );
   }
-  quote.rounds.push({ by: side, amount, message });
-  quote.status = 'countered';
-  await quote.save();
-
-  const otherUserId = side === 'customer' ? vendor.userId : requirement.postedBy;
-  const payload = {
-    quoteId: quote.id,
-    requirementId: requirement.id,
-    by: side,
-    amount,
-    roundsLeft: MAX_COUNTERS - (quote.rounds.length - 1),
-  };
-  emitToUser(otherUserId, 'quote:updated', payload);
-  await notify(otherUserId, {
-    type: 'quote',
-    title: 'Counter-offer received',
-    body: `${side === 'customer' ? 'The customer' : vendor.businessName} offered ${rupees(amount)}`,
-    link: side === 'customer' ? `/vendor/quotes/${quote.id}` : `/requirements/${requirement.id}`,
-    data: payload,
+  const changed = await changeQuote(quote, {
+    $push: { rounds: { by: side, amount, message } },
+    $set: { status: 'countered' },
   });
-  return quote;
+  await tellOtherSide(
+    context,
+    { quoteId: quote.id, amount, roundsLeft: MAX_COUNTERS - countersUsed(changed) },
+    {
+      title: 'Counter-offer received',
+      body: `${side === 'customer' ? 'The customer' : vendor.businessName} offered ${rupees(amount)}`,
+    },
+  );
+  return changed;
+}
+
+export async function agreeToQuote(user, quoteId) {
+  const context = await loadQuoteFor(user, quoteId);
+  const { quote, requirement, vendor, side } = context;
+  if (side !== 'vendor') throw new AppError(403, 'FORBIDDEN', "Only the vendor can agree to the customer's price");
+  assertOpen(quote, requirement);
+  if (lastRound(quote).by !== 'customer') {
+    throw new AppError(409, 'NOT_YOUR_TURN', 'Wait for the customer to respond');
+  }
+  const amount = currentAmount(quote);
+  const changed = await changeQuote(quote, {
+    $push: { rounds: { by: 'vendor', amount, agreed: true } },
+    $set: { status: 'countered' },
+  });
+  await tellOtherSide(
+    context,
+    { quoteId: quote.id, amount, agreed: true },
+    {
+      title: 'Your price was agreed',
+      body: `${vendor.businessName} agreed to ${rupees(amount)}. Accept and pay to confirm your booking.`,
+    },
+  );
+  return changed;
 }
 
 export async function rejectQuote(user, quoteId) {
-  const { quote, side } = await loadQuoteFor(user, quoteId);
-  if (side !== 'customer') throw new AppError(403, 'FORBIDDEN', 'Only the customer can reject a quote');
-  if (!['sent', 'countered'].includes(quote.status))
-    throw new AppError(409, 'QUOTE_CLOSED', 'This quote is already closed');
-  quote.status = 'rejected';
-  await quote.save();
-  return quote;
+  const context = await loadQuoteFor(user, quoteId);
+  const { quote, requirement, vendor, side } = context;
+  assertOpen(quote, requirement);
+  const changed = await changeQuote(quote, { $set: { status: 'rejected' } });
+  await tellOtherSide(
+    context,
+    { quoteId: quote.id, status: 'rejected' },
+    {
+      title: 'Quote declined',
+      body: `${side === 'customer' ? 'The customer' : vendor.businessName} declined the quote for ${requirement.eventType}.`,
+    },
+  );
+  return changed;
 }
 
 export async function acceptQuote(user, quoteId, { payment = 'advance', eventAddressId } = {}) {
@@ -219,8 +278,7 @@ export async function acceptQuote(user, quoteId, { payment = 'advance', eventAdd
   const { quote: found, side } = await loadQuoteFor(user, quoteId);
   if (side !== 'customer')
     throw new AppError(403, 'FORBIDDEN', 'Only the customer who posted the requirement can accept');
-  if (!['sent', 'countered'].includes(found.status))
-    throw new AppError(409, 'QUOTE_CLOSED', 'This quote is already closed');
+  if (!OPEN_STATUSES.includes(found.status)) throw new AppError(409, 'QUOTE_CLOSED', 'This quote is already closed');
   if (lastRound(found).by !== 'vendor') {
     throw new AppError(409, 'WAITING_FOR_VENDOR', 'The vendor has not answered your last counter-offer yet');
   }
@@ -229,6 +287,9 @@ export async function acceptQuote(user, quoteId, { payment = 'advance', eventAdd
 
   const booking = await runInTransaction(async (session) => {
     const quote = await Quote.findById(quoteId).session(session);
+    if (!OPEN_STATUSES.includes(quote.status) || quote.rounds.length !== found.rounds.length) {
+      throw new AppError(409, 'QUOTE_CHANGED', 'This quote has just changed. Refresh and try again');
+    }
     const requirement = await Requirement.findOneAndUpdate(
       { _id: quote.requirementId, status: 'open' },
       { status: 'awarded' },
@@ -283,7 +344,7 @@ export async function acceptQuote(user, quoteId, { payment = 'advance', eventAdd
     quote.bookingId = created._id;
     await quote.save({ session });
     await Quote.updateMany(
-      { requirementId: requirement._id, _id: { $ne: quote._id }, status: { $in: ['sent', 'countered'] } },
+      { requirementId: requirement._id, _id: { $ne: quote._id }, status: { $in: OPEN_STATUSES } },
       { status: 'rejected' },
       { session },
     );
@@ -307,7 +368,7 @@ export async function expireQuotes(now = new Date()) {
   const ids = expired.map((r) => r._id);
   await Requirement.updateMany({ _id: { $in: ids } }, { status: 'closed' });
   const res = await Quote.updateMany(
-    { requirementId: { $in: ids }, status: { $in: ['sent', 'countered'] } },
+    { requirementId: { $in: ids }, status: { $in: OPEN_STATUSES } },
     { status: 'expired' },
   );
   return expired.length + res.modifiedCount;

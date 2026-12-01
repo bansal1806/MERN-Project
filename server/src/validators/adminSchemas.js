@@ -90,6 +90,13 @@ export const couponCreateSchema = couponFields.refine(couponRules, {
 });
 export const couponUpdateSchema = couponFields
   .omit({ code: true })
+  .extend({
+    description: couponFields.shape.description.nullable(),
+    maxDiscount: couponFields.shape.maxDiscount.nullable(),
+    validFrom: z.union([z.null(), day]),
+    validTo: z.union([z.null(), day]),
+    usageLimit: couponFields.shape.usageLimit.nullable(),
+  })
   .partial()
   .refine(couponRules, {
     message: 'Percent coupons can be at most 100',

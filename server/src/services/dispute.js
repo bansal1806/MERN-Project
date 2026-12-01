@@ -16,6 +16,17 @@ async function loadBookingFor(user, bookingId) {
   return { booking, role };
 }
 
+function reportWindowHours(booking) {
+  return booking.source === 'quote' ? settings.disputeWindowHours : settings.deliveryReportHours;
+}
+
+export function reportDeadline(booking) {
+  if (!['delivered', 'in_use'].includes(booking.status)) return null;
+  const { customerConfirmedAt, deliveredAt } = booking.handover ?? {};
+  const from = booking.source === 'quote' ? (customerConfirmedAt ?? deliveredAt) : deliveredAt;
+  return from ? new Date(from.getTime() + reportWindowHours(booking) * HOUR) : null;
+}
+
 function assertCanRaise(booking, reason, now = Date.now()) {
   if (reason === 'damage') {
     throw new AppError(
@@ -37,16 +48,12 @@ function assertCanRaise(booking, reason, now = Date.now()) {
   if (!['delivered', 'in_use'].includes(booking.status)) {
     throw new AppError(409, 'CANNOT_DISPUTE', 'Problems can be reported only after delivery');
   }
-  const windowHours = booking.source === 'quote' ? settings.disputeWindowHours : settings.deliveryReportHours;
-  const from =
-    booking.source === 'quote'
-      ? (booking.handover.customerConfirmedAt ?? booking.handover.deliveredAt)
-      : booking.handover.deliveredAt;
-  if (from && now - from.getTime() > windowHours * HOUR) {
+  const deadline = reportDeadline(booking);
+  if (deadline && now > deadline.getTime()) {
     throw new AppError(
       409,
       'REPORT_WINDOW_CLOSED',
-      `Problems must be reported within ${windowHours} hours of delivery`,
+      `Problems must be reported within ${reportWindowHours(booking)} hours of delivery`,
     );
   }
 }
@@ -58,6 +65,7 @@ export async function raiseDispute(user, { bookingId, reason, claimAmount, evide
   if (await Dispute.exists({ bookingId }))
     throw new AppError(409, 'DISPUTE_EXISTS', 'A dispute already exists for this booking');
 
+  const statusBefore = booking.status;
   return runInTransaction(async (session) => {
     const [dispute] = await Dispute.create(
       [
@@ -73,8 +81,12 @@ export async function raiseDispute(user, { bookingId, reason, claimAmount, evide
       ],
       { session },
     );
-    transition(booking, 'disputed', user._id, `Dispute raised: ${reason}`);
-    await booking.save({ session });
+    const current = await Booking.findById(bookingId).session(session);
+    if (current.status !== statusBefore) {
+      throw new AppError(409, 'CONFLICT', 'This booking has just changed. Refresh and try again');
+    }
+    transition(current, 'disputed', user._id, `Dispute raised: ${reason}`);
+    await current.save({ session });
     return dispute;
   });
 }

@@ -1,5 +1,6 @@
 import { Booking, Organisation, User, Vendor } from '../models/index.js';
 import { AppError } from '../utils/AppError.js';
+import { applyChanges } from '../utils/changes.js';
 import { ok } from '../utils/respond.js';
 import { bookingRole } from '../services/access.js';
 import { invoiceNumber, renderInvoice } from '../services/invoice.js';
@@ -7,6 +8,7 @@ import { geocode as runGeocode } from '../services/geocode.js';
 import { createReview, listReviews } from '../services/review.js';
 import {
   acceptQuote,
+  agreeToQuote,
   counterQuote,
   myRequirements,
   openRequirementsFor,
@@ -38,6 +40,10 @@ export async function counter(req, res) {
 
 export async function accept(req, res) {
   ok(res, await acceptQuote(req.user, req.params.id, req.body), { status: 201 });
+}
+
+export async function agree(req, res) {
+  ok(res, await agreeToQuote(req.user, req.params.id));
 }
 
 export async function reject(req, res) {
@@ -80,7 +86,7 @@ export async function getOrganisation(req, res) {
 
 export async function updateOrganisation(req, res) {
   const organisation = await myOrganisation(req.user);
-  Object.assign(organisation, req.body);
+  applyChanges(organisation, req.body);
   await organisation.save();
   ok(res, organisation);
 }

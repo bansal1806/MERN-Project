@@ -7,6 +7,7 @@ import {
   availabilityQuery,
   blockSchema,
   createListingSchema,
+  unblockSchema,
   updateListingSchema,
 } from '../validators/listingSchemas.js';
 import {
@@ -35,6 +36,11 @@ router.post(
   '/listings/:id/blocks',
   validate({ params: idParams, body: blockSchema }),
   asyncHandler(listings.addBlocks),
+);
+router.post(
+  '/listings/:id/blocks/remove',
+  validate({ params: idParams, body: unblockSchema }),
+  asyncHandler(listings.removeBlocks),
 );
 
 router.get(

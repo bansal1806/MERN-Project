@@ -1,4 +1,14 @@
-import { bookAndPay, day, makeMarket, pay, quiet, register, runRentalToReturn, startTestServer } from './helpers.js';
+import {
+  bookAndPay,
+  createAccount,
+  day,
+  makeMarket,
+  pay,
+  quiet,
+  register,
+  runRentalToReturn,
+  startTestServer,
+} from './helpers.js';
 
 let ctx;
 let api;
@@ -97,8 +107,83 @@ describe('requirements and quotes', () => {
     expect(mine.body.data[0].quotes[0].rounds).toHaveLength(4);
   });
 
-  test('accepting needs the vendor to have the last word', async () => {
-    await ctx.models.Quote.updateOne({ _id: s.quoteId }, { $pop: { rounds: 1 } });
+  test('after the last counter-offer the vendor can agree, which does not count as another one', async () => {
+    const agree = (cookies) => api.post(`/api/v1/quotes/${s.quoteId}/agree`).set('Cookie', cookies);
+    const stranger = await createAccount(ctx, {
+      name: 'Other vendor',
+      email: 'other-quote-vendor@t.in',
+      role: 'vendor',
+      businessName: 'Other Co',
+    });
+    await agree(m.customer).expect(403);
+    await agree(stranger.cookies).expect(404);
+
+    const results = await Promise.all([agree(m.vendor), agree(m.vendor)]);
+    expect(results.map((r) => r.status).sort()).toEqual([200, 409]);
+    const { rounds } = results.find((r) => r.status === 200).body.data;
+    expect(rounds).toHaveLength(5);
+    expect(rounds[4]).toMatchObject({ by: 'vendor', amount: 6000000, agreed: true });
+
+    const notice = await ctx.models.Notification.findOne({
+      userId: m.customerUser.id,
+      title: 'Your price was agreed',
+    });
+    expect(notice.link).toBe(`/requirements/${s.requirementId}`);
+    const again = await api
+      .post(`/api/v1/quotes/${s.quoteId}/counter`)
+      .set('Cookie', m.customer)
+      .send({ amount: 5000000 })
+      .expect(409);
+    expect(again.body.error.code).toBe('PRICE_AGREED');
+  });
+
+  test('either side can decline an open quote, even while waiting, and the other side is told', async () => {
+    const open = async () => {
+      const posted = await api
+        .post('/api/v1/requirements')
+        .set('Cookie', m.customer)
+        .send(requirementBody())
+        .expect(201);
+      const quote = await api
+        .post(`/api/v1/requirements/${posted.body.data.requirement.id}/quotes`)
+        .set('Cookie', m.vendor)
+        .send({ amount: 100000 })
+        .expect(201);
+      return { id: quote.body.data.id, requirementId: posted.body.data.requirement.id };
+    };
+    const decline = (id, cookies) => api.post(`/api/v1/quotes/${id}/reject`).set('Cookie', cookies);
+
+    const first = await open();
+    await api.post(`/api/v1/quotes/${first.id}/agree`).set('Cookie', m.vendor).expect(409);
+    await api.post(`/api/v1/quotes/${first.id}/counter`).set('Cookie', m.customer).send({ amount: 90000 }).expect(200);
+    await decline(first.id, m.admin).expect(404);
+    await decline(first.id, m.customer).expect(200);
+    await decline(first.id, m.customer).expect(409);
+    await api.post(`/api/v1/quotes/${first.id}/agree`).set('Cookie', m.vendor).expect(409);
+    expect(await ctx.models.Notification.exists({ userId: m.vendorUser.id, title: 'Quote declined' })).not.toBeNull();
+
+    const second = await open();
+    await decline(second.id, m.vendor).expect(200);
+    expect(await ctx.models.Notification.exists({ userId: m.customerUser.id, title: 'Quote declined' })).not.toBeNull();
+    await api.post(`/api/v1/quotes/${second.id}/accept`).set('Cookie', m.customer).send({}).expect(409);
+
+    const third = await open();
+    const race = await Promise.all([
+      decline(third.id, m.vendor),
+      api.post(`/api/v1/quotes/${third.id}/accept`).set('Cookie', m.customer).send({}),
+    ]);
+    expect(race.filter((r) => r.status < 300)).toHaveLength(1);
+    const saved = await ctx.models.Quote.findById(third.id);
+    const booked = await ctx.models.Booking.exists({ quoteId: third.id });
+    expect(saved.status).toBe(booked ? 'accepted' : 'rejected');
+
+    await ctx.models.Booking.deleteMany({ quoteId: third.id });
+    const extra = [first, second, third].map((q) => q.requirementId);
+    await ctx.models.Requirement.deleteMany({ _id: { $in: extra } });
+    await ctx.models.Quote.deleteMany({ requirementId: { $in: extra } });
+  });
+
+  test('the customer can accept once the vendor has agreed to their price', async () => {
     const res = await api
       .post(`/api/v1/quotes/${s.quoteId}/accept`)
       .set('Cookie', m.customer)
@@ -107,8 +192,8 @@ describe('requirements and quotes', () => {
     const { booking, razorpayOrder } = res.body.data;
     expect(booking.source).toBe('quote');
     expect(booking.status).toBe('awaiting_payment');
-    expect(booking.amounts.rent).toBe(6200000);
-    expect(booking.amounts.commission).toBe(Math.round(6200000 * 0.08));
+    expect(booking.amounts.rent).toBe(6000000);
+    expect(booking.amounts.commission).toBe(Math.round(6000000 * 0.08));
     expect(razorpayOrder.amount).toBe(Math.round(booking.amounts.total * 0.3));
     expect(booking.organisationId).toBeTruthy();
     s.serviceBookingId = booking.id;

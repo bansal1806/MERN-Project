@@ -10,6 +10,7 @@ const roundSchema = new mongoose.Schema(
     by: { type: String, enum: ['vendor', 'customer'], required: true },
     amount: { type: Number, required: true, min: 0 },
     message: String,
+    agreed: Boolean,
     at: { type: Date, default: Date.now },
   },
   { _id: false },

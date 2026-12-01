@@ -2,6 +2,7 @@ import { Booking, Dispute, Payment, Review } from '../models/index.js';
 import { AppError } from '../utils/AppError.js';
 import { ok } from '../utils/respond.js';
 import { bookingRole, CONTACT_VISIBLE_STATUSES } from '../services/access.js';
+import { reportDeadline } from '../services/dispute.js';
 import {
   acceptClaim as runAcceptClaim,
   cancelBooking,
@@ -20,6 +21,7 @@ const vendorPopulate = {
 function withVendor(booking) {
   const json = booking.toJSON();
   const vendor = booking.vendorId;
+  json.reportBy = reportDeadline(booking);
   json.vendorId = vendor?._id ?? vendor;
   json.vendor = vendor?._id && {
     id: vendor._id,

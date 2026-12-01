@@ -53,6 +53,7 @@ const listingSchema = new mongoose.Schema(
     location: { type: pointSchema, required: true },
     status: { type: String, enum: LISTING_STATUSES, default: 'pending_review' },
     statusReason: String,
+    pausedBy: { type: String, enum: ['vendor', 'admin', 'system'] },
     approvedAt: Date,
     isFeatured: { type: Boolean, default: false },
     featuredUntil: Date,

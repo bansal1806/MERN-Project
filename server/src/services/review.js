@@ -14,7 +14,10 @@ async function ratingOf(filter) {
 async function applyQualityRules(vendor) {
   if (vendor.ratingCount < settings.reviewMinCount) return null;
   if (vendor.ratingAvg < settings.reviewPauseRating) {
-    const paused = await Listing.updateMany({ vendorId: vendor._id, status: 'active' }, { status: 'paused' });
+    const paused = await Listing.updateMany(
+      { vendorId: vendor._id, status: 'active' },
+      { status: 'paused', pausedBy: 'system', statusReason: 'Low ratings' },
+    );
     vendor.flaggedForReview = true;
     vendor.flaggedReason = `Rating ${vendor.ratingAvg} after ${vendor.ratingCount} reviews; listings paused`;
     await vendor.save();
@@ -22,11 +25,13 @@ async function applyQualityRules(vendor) {
       type: 'quality',
       title: 'Listings paused',
       body: `Your rating dropped to ${vendor.ratingAvg}. Our team will contact you.`,
+      link: '/vendor/listings',
     });
     await notifyAdmins({
       type: 'quality',
       title: 'Vendor paused for low rating',
       body: `${vendor.businessName}: ${vendor.ratingAvg}`,
+      link: '/admin/vendors',
     });
     return { action: 'paused', listings: paused.modifiedCount };
   }
@@ -75,6 +80,7 @@ export async function createReview(user, { bookingId, rating, text }) {
     type: 'review',
     title: `New ${rating}-star review`,
     body: text?.slice(0, 120) || `For ${booking.bookingNo}`,
+    link: `/vendors/${vendor.id}`,
   });
   return { review, vendorRating: { ratingAvg: vendor.ratingAvg, ratingCount: vendor.ratingCount }, quality };
 }

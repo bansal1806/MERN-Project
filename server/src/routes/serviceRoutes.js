@@ -9,6 +9,7 @@ import {
   counterSchema,
   geocodeQuery,
   organisationSchema,
+  organisationUpdateSchema,
   quoteSchema,
   requirementSchema,
   reviewListQuery,
@@ -48,7 +49,8 @@ router.post(
   validate({ params: idParams, body: acceptQuoteSchema }),
   asyncHandler(service.accept),
 );
-router.post('/quotes/:id/reject', customerOnly, validate({ params: idParams }), asyncHandler(service.reject));
+router.post('/quotes/:id/agree', requireAuth, validate({ params: idParams }), asyncHandler(service.agree));
+router.post('/quotes/:id/reject', requireAuth, validate({ params: idParams }), asyncHandler(service.reject));
 
 router.post('/reviews', customerOnly, validate({ body: reviewSchema }), asyncHandler(service.review));
 router.get(
@@ -72,7 +74,7 @@ router.get('/organisations/me', requireAuth, asyncHandler(service.getOrganisatio
 router.patch(
   '/organisations/me',
   requireAuth,
-  validate({ body: organisationSchema.partial() }),
+  validate({ body: organisationUpdateSchema }),
   asyncHandler(service.updateOrganisation),
 );
 

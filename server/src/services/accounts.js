@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import { OPEN_APPLICATION_STATUSES, User, Vendor, VendorApplication } from '../models/index.js';
+import { Counter, OPEN_APPLICATION_STATUSES, User, Vendor, VendorApplication } from '../models/index.js';
 import { AppError } from '../utils/AppError.js';
 import { hashPassword } from '../utils/password.js';
 import { runInTransaction } from '../utils/transaction.js';
@@ -73,6 +73,24 @@ export async function replaceTemporaryPassword(applicationId) {
   }
   await revokeAllForUser(user._id);
   return { application, credentials: { email: user.email, password } };
+}
+
+export async function assertAnotherAdmin(user, session) {
+  await Counter.findOneAndUpdate({ _id: 'admin-removals' }, { $inc: { seq: 1 } }, { upsert: true, session });
+  const another = await User.exists({
+    _id: { $ne: user._id },
+    role: 'admin',
+    status: 'active',
+    isBlocked: false,
+    mustChangePassword: { $ne: true },
+  }).session(session);
+  if (!another) {
+    throw new AppError(
+      409,
+      'LAST_ADMIN',
+      'You are the only admin who can log in. Add another admin and ask them to log in before deleting your account',
+    );
+  }
 }
 
 export async function createAdminAccount({ name, email }) {

@@ -2,17 +2,14 @@ import { z } from 'zod';
 import { VENDOR_TYPES, KYC_KINDS } from '../models/index.js';
 import { pointInput } from '../utils/validators.js';
 
-const payoutInput = z.object({
-  upiId: z
-    .string()
-    .trim()
-    .regex(/^[\w.-]+@[\w]+$/, 'Invalid UPI id')
-    .optional(),
-  bankLast4: z
-    .string()
-    .regex(/^\d{4}$/, 'Give the last 4 digits only')
-    .optional(),
-});
+const upiId = z
+  .string()
+  .trim()
+  .regex(/^[\w.-]+@[\w]+$/, 'Invalid UPI id');
+const bankLast4 = z.string().regex(/^\d{4}$/, 'Give the last 4 digits only');
+
+const payoutInput = z.object({ upiId: upiId.optional(), bankLast4: bankLast4.optional() });
+const payoutChanges = z.object({ upiId: upiId.nullable().optional(), bankLast4: bankLast4.nullable().optional() });
 
 export const applySchema = z.object({
   businessName: z.string().trim().min(2).max(120),
@@ -42,9 +39,9 @@ export const applySchema = z.object({
 
 export const updateVendorSchema = z.object({
   description: z.string().max(2000).optional(),
-  logoUrl: z.url().optional(),
+  logoUrl: z.url().nullable().optional(),
   address: z.string().trim().min(5).max(300).optional(),
   location: pointInput.optional(),
   serviceRadiusKm: z.number().min(1).max(100).optional(),
-  payout: payoutInput.optional(),
+  payout: payoutChanges.optional(),
 });

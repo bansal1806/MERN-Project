@@ -37,31 +37,49 @@ export async function create(req, res) {
   ok(res, listing, { status: 201 });
 }
 
+function pauseOwn(listing) {
+  if (listing.status !== 'active') throw new AppError(409, 'INVALID_STATUS', 'Only live listings can be paused');
+  listing.status = 'paused';
+  listing.pausedBy = 'vendor';
+  listing.statusReason = undefined;
+}
+
+function resumeOwn(listing) {
+  if (listing.status !== 'paused' || !listing.approvedAt) {
+    throw new AppError(409, 'INVALID_STATUS', 'Only approved, paused listings can be made live again');
+  }
+  if (['admin', 'system'].includes(listing.pausedBy)) {
+    throw new AppError(
+      409,
+      'PAUSED_BY_TEAM',
+      'Our team paused this listing, so only they can make it live again. Contact them for help',
+    );
+  }
+  listing.status = 'active';
+  listing.pausedBy = undefined;
+  listing.statusReason = undefined;
+}
+
 export async function update(req, res) {
   const { status, ...data } = req.body;
   const listing = await findOwn(req);
+  const before = { status: listing.status, pausedBy: listing.pausedBy ?? null };
   if (data.categoryId) await assertCategory(data.categoryId);
 
-  if (status === 'paused') {
-    if (listing.status !== 'active') throw new AppError(409, 'INVALID_STATUS', 'Only live listings can be paused');
-    listing.status = 'paused';
-  }
-  if (status === 'active') {
-    if (listing.status !== 'paused' || !listing.approvedAt) {
-      throw new AppError(409, 'INVALID_STATUS', 'Only approved, paused listings can be made live again');
-    }
-    listing.status = 'active';
-  }
+  if (status === 'paused') pauseOwn(listing);
+  if (status === 'active') resumeOwn(listing);
   if (listing.status === 'rejected' && Object.keys(data).length) listing.status = 'pending_review';
 
   Object.assign(listing, data);
+  if (listing.isModified('status')) listing.$where = before;
   await listing.save();
   ok(res, listing);
 }
 
 export async function pause(req, res) {
   const listing = await findOwn(req);
-  listing.status = 'paused';
+  pauseOwn(listing);
+  listing.$where = { status: 'active' };
   await listing.save();
   ok(res, listing);
 }
@@ -74,6 +92,15 @@ export async function addBlocks(req, res) {
     dates.map((d) => ({ listingId: listing._id, date: toDay(d), qty: qty ?? null, reason })),
   );
   ok(res, blocks, { status: 201 });
+}
+
+export async function removeBlocks(req, res) {
+  const listing = await findOwn(req);
+  const { deletedCount } = await AvailabilityBlock.deleteMany({
+    listingId: listing._id,
+    date: { $in: req.body.dates.map(toDay) },
+  });
+  ok(res, { removed: deletedCount });
 }
 
 export async function calendar(req, res) {

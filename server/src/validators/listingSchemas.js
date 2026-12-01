@@ -23,7 +23,17 @@ export const searchQuery = pagination
   .refine((v) => (v.startDate == null) === (v.endDate == null), {
     message: 'Send both startDate and endDate',
     path: ['startDate'],
+  })
+  .refine((v) => !v.startDate || !v.endDate || v.endDate >= v.startDate, {
+    message: 'endDate must be on or after startDate',
+    path: ['endDate'],
+  })
+  .refine((v) => !v.startDate || !v.endDate || daysBetweenInclusive(v.startDate, v.endDate) <= 90, {
+    message: 'Range can be at most 90 days',
+    path: ['endDate'],
   });
+
+export const unblockSchema = z.object({ dates: z.array(day).min(1).max(60) });
 
 export const availabilityQuery = z
   .object({ startDate: day, endDate: day })

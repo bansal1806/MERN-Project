@@ -179,6 +179,10 @@ export async function queuePayout(booking, stage = 'final') {
   });
 }
 
+export async function stopUnpaidPayouts(bookingId, session) {
+  await Payment.deleteMany({ kind: 'payout', bookingId, status: { $ne: 'success' } }, { session });
+}
+
 export async function releasePayout(admin, bookingId) {
   const booking = await Booking.findById(bookingId);
   if (!booking) throw new AppError(404, 'BOOKING_NOT_FOUND', 'Booking not found');
