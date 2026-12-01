@@ -40,6 +40,7 @@
 
   .hero-copy-inner {
     max-width: 38rem;
+    margin-inline: auto;
     padding: 2.5rem clamp(1rem, 4vw, 3rem) 3rem;
   }
 
@@ -635,14 +636,13 @@
       grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr);
     }
 
-    .hero-copy {
-      display: flex;
-      justify-content: flex-end;
-    }
-
     .hero-copy-inner {
-      align-self: start;
-      padding-block: clamp(1.5rem, 6vh, 5rem);
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      min-height: calc(100vh - 4rem);
+      min-height: calc(100svh - 4rem);
+      padding-block: 1.5rem;
     }
 
     .how-steps {
