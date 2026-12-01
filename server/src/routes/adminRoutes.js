@@ -28,6 +28,8 @@ import {
 import { resolveDisputeSchema } from '../validators/disputeSchemas.js';
 import { createCategorySchema, updateCategorySchema } from '../validators/categorySchemas.js';
 import { bookingIdParams, paymentListQuery, payoutListQuery } from '../validators/paymentSchemas.js';
+import { applicationListQuery, applicationReviewSchema } from '../validators/applicationSchemas.js';
+import * as applications from '../controllers/applicationController.js';
 import * as admin from '../controllers/adminController.js';
 import * as payments from '../controllers/paymentController.js';
 import { vendorKyc } from '../controllers/uploadController.js';
@@ -38,6 +40,19 @@ const router = Router();
 const byId = validate({ params: idParams });
 
 router.use(requireAuth, requireRole('admin'));
+
+router.get(
+  '/vendor-applications',
+  validate({ query: applicationListQuery }),
+  asyncHandler(applications.listApplications),
+);
+router.patch(
+  '/vendor-applications/:id',
+  validate({ params: idParams, body: applicationReviewSchema }),
+  asyncHandler(applications.reviewApplication),
+);
+router.post('/vendor-applications/:id/account', byId, asyncHandler(applications.createAccount));
+router.post('/vendor-applications/:id/password', byId, asyncHandler(applications.replacePassword));
 
 router.get('/vendors', validate({ query: vendorListQuery }), asyncHandler(admin.listVendors));
 router.patch(

@@ -12,6 +12,9 @@ function renderPage(saveSession = vi.fn()) {
         <Routes>
           <Route path="/auth" element={<AuthPage />} />
           <Route path="/browse" element={<p>Browse page</p>} />
+          <Route path="/admin" element={<p>Admin page</p>} />
+          <Route path="/vendor" element={<p>Vendor page</p>} />
+          <Route path="/vendor/onboarding" element={<p>Onboarding page</p>} />
         </Routes>
       </MemoryRouter>
     </AuthContext.Provider>,
@@ -35,13 +38,29 @@ describe('AuthPage', () => {
 
     await user.type(screen.getByLabelText(/email/i), 'aarav@example.com');
     await user.type(screen.getByLabelText(/password/i), 'Secret123!');
-    await user.click(screen.getByRole('button', { name: /login as customer/i }));
+    await user.click(screen.getByRole('button', { name: 'Log in' }));
 
     await waitFor(() => expect(saveSession).toHaveBeenCalledWith(expect.objectContaining({ id: 'u1' })));
     const [url, options] = fetchMock.mock.calls[0];
     expect(url).toMatch(/\/auth\/login$/);
-    expect(JSON.parse(options.body)).toMatchObject({ email: 'aarav@example.com', password: 'Secret123!' });
+    expect(JSON.parse(options.body)).toEqual({ email: 'aarav@example.com', password: 'Secret123!' });
     expect(await screen.findByText('Browse page')).toBeInTheDocument();
+  });
+
+  it.each([
+    ['Admin page', { role: 'admin' }],
+    ['Vendor page', { role: 'vendor', vendorStatus: 'approved' }],
+    ['Onboarding page', { role: 'vendor', vendorStatus: 'pending' }],
+  ])('uses the same form for everyone and opens the right place: %s', async (page, account) => {
+    mockFetch({ id: 'u3', name: 'Someone', ...account });
+    renderPage();
+    const user = userEvent.setup();
+
+    expect(screen.queryByRole('button', { name: /vendor|admin|customer/i })).not.toBeInTheDocument();
+    await user.type(screen.getByLabelText(/email/i), 'someone@example.com');
+    await user.type(screen.getByLabelText(/password/i), 'Secret123!');
+    await user.click(screen.getByRole('button', { name: 'Log in' }));
+    expect(await screen.findByText(page)).toBeInTheDocument();
   });
 
   it('requires consent before registering and sends it to the server', async () => {
@@ -49,7 +68,7 @@ describe('AuthPage', () => {
     renderPage();
     const user = userEvent.setup();
 
-    await user.click(screen.getByRole('button', { name: /sign up|create|register/i }));
+    await user.click(screen.getByRole('button', { name: 'Register now' }));
     const consent = screen.getByRole('checkbox');
     expect(consent).toBeRequired();
     expect(consent).not.toBeChecked();
@@ -58,12 +77,17 @@ describe('AuthPage', () => {
     await user.type(screen.getByLabelText(/email/i), 'diya@example.com');
     await user.type(screen.getByLabelText(/password/i), 'Secret123!');
     await user.click(consent);
-    await user.click(screen.getByRole('button', { name: /register as customer/i }));
+    await user.click(screen.getByRole('button', { name: 'Create account' }));
 
     await waitFor(() => expect(fetchMock).toHaveBeenCalled());
     const [url, options] = fetchMock.mock.calls[0];
     expect(url).toMatch(/\/auth\/register$/);
-    expect(JSON.parse(options.body)).toMatchObject({ name: 'Diya Mehta', consent: true, role: 'customer' });
+    expect(JSON.parse(options.body)).toEqual({
+      name: 'Diya Mehta',
+      email: 'diya@example.com',
+      password: 'Secret123!',
+      consent: true,
+    });
   });
 
   it('shows the server error message when login fails', async () => {
@@ -79,7 +103,7 @@ describe('AuthPage', () => {
 
     await user.type(screen.getByLabelText(/email/i), 'x@example.com');
     await user.type(screen.getByLabelText(/password/i), 'bad-password');
-    await user.click(screen.getByRole('button', { name: /login as customer/i }));
+    await user.click(screen.getByRole('button', { name: 'Log in' }));
 
     expect(await screen.findByRole('alert')).toHaveTextContent('Wrong email or password');
   });

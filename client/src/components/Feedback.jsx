@@ -48,7 +48,7 @@ export function Empty({ title, children }) {
 export function StatusPill({ status }) {
   const tone = ['cancelled', 'disputed', 'rejected', 'suspended', 'failed'].includes(status)
     ? 'bad'
-    : ['completed', 'active', 'approved', 'success', 'confirmed'].includes(status)
+    : ['completed', 'active', 'approved', 'success', 'confirmed', 'account_created'].includes(status)
       ? 'good'
       : 'wait';
   return <span className={`pill pill-${tone}`}>{String(status || '').replaceAll('_', ' ')}</span>;

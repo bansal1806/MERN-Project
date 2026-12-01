@@ -6,7 +6,7 @@ const LISTING = 'Traditional Marigold & Rose Backdrop Set';
 test.describe.configure({ mode: 'serial' });
 
 test('customer searches, books and pays, then the vendor delivers and the deposit comes back', async ({ page }) => {
-  await login(page, 'aarav@utsavrent.in', 'customer');
+  await login(page, 'aarav@utsavrent.in');
 
   await page.getByLabel('Search listings').fill('marigold');
   await expect(page.getByRole('heading', { name: LISTING })).toBeVisible();
@@ -30,7 +30,7 @@ test('customer searches, books and pays, then the vendor delivers and the deposi
   const bookingNo = (await card.locator('.booking-no').textContent()).trim();
 
   await logout(page);
-  await login(page, 'royal@utsavrent.in', 'vendor');
+  await login(page, 'royal@utsavrent.in');
   await expect(page.getByText('New booking requests')).toBeVisible();
   await page.getByRole('button', { name: new RegExp(bookingNo) }).click();
   await expect(page).toHaveURL(/\/vendor\/bookings\//);
@@ -46,7 +46,7 @@ test('customer searches, books and pays, then the vendor delivers and the deposi
   await expect(page.getByText('Marked as delivered.')).toBeVisible();
 
   await logout(page);
-  await login(page, 'aarav@utsavrent.in', 'customer');
+  await login(page, 'aarav@utsavrent.in');
   await page.goto('/bookings');
   const mine = page.locator('.panel-box', { hasText: bookingNo });
   await expect(mine.getByAltText('Delivery photos')).toHaveCount(3);
@@ -54,7 +54,7 @@ test('customer searches, books and pays, then the vendor delivers and the deposi
   await expect(page.getByText('Thanks! Delivery confirmed.')).toBeVisible();
 
   await logout(page);
-  await login(page, 'royal@utsavrent.in', 'vendor');
+  await login(page, 'royal@utsavrent.in');
   await page.goto('/vendor/orders');
   const returning = page.locator('.panel-box', { hasText: bookingNo });
   await returning.locator('.uploader input[type=file]').setInputFiles(photos(3, 'return'));
@@ -63,7 +63,7 @@ test('customer searches, books and pays, then the vendor delivers and the deposi
   await expect(page.getByText('Return recorded.')).toBeVisible();
 
   await logout(page);
-  await login(page, 'aarav@utsavrent.in', 'customer');
+  await login(page, 'aarav@utsavrent.in');
   await page.goto('/bookings');
   const done = page.locator('.panel-box', { hasText: bookingNo });
   await expect(done.getByText(/Returned in good condition/)).toBeVisible();
@@ -71,7 +71,7 @@ test('customer searches, books and pays, then the vendor delivers and the deposi
 });
 
 test('a damage claim can be disputed with photos and resolved by an admin', async ({ page }) => {
-  await login(page, 'aarav@utsavrent.in', 'customer');
+  await login(page, 'aarav@utsavrent.in');
   await page.goto('/browse');
   await page.getByLabel('Search listings').fill('fairy');
   await page
@@ -89,7 +89,7 @@ test('a damage claim can be disputed with photos and resolved by an admin', asyn
 
   const vendorEmail = 'pinkcity@utsavrent.in';
   await logout(page);
-  await login(page, vendorEmail, 'vendor');
+  await login(page, vendorEmail);
   await page.goto('/vendor/orders');
   const order = page.locator('.panel-box', { hasText: bookingNo });
   await order.getByRole('button', { name: 'Accept' }).click();
@@ -100,7 +100,7 @@ test('a damage claim can be disputed with photos and resolved by an admin', asyn
   await expect(page.getByText('Marked as delivered.')).toBeVisible();
 
   await logout(page);
-  await login(page, 'aarav@utsavrent.in', 'customer');
+  await login(page, 'aarav@utsavrent.in');
   await page.goto('/bookings');
   await page
     .locator('.panel-box', { hasText: bookingNo })
@@ -109,7 +109,7 @@ test('a damage claim can be disputed with photos and resolved by an admin', asyn
   await expect(page.getByText('Thanks! Delivery confirmed.')).toBeVisible();
 
   await logout(page);
-  await login(page, vendorEmail, 'vendor');
+  await login(page, vendorEmail);
   await page.goto('/vendor/orders');
   const returning = page.locator('.panel-box', { hasText: bookingNo });
   await returning.locator('.uploader input[type=file]').setInputFiles(photos(3, 'return'));
@@ -120,7 +120,7 @@ test('a damage claim can be disputed with photos and resolved by an admin', asyn
   await expect(page.getByText('Return recorded.')).toBeVisible();
 
   await logout(page);
-  await login(page, 'aarav@utsavrent.in', 'customer');
+  await login(page, 'aarav@utsavrent.in');
   await page.goto('/bookings');
   const claimed = page.locator('.panel-box', { hasText: bookingNo });
   await expect(claimed.getByText(/claims/)).toBeVisible();
@@ -136,7 +136,7 @@ test('a damage claim can be disputed with photos and resolved by an admin', asyn
   await expect(page.locator('.dispute-card')).toContainText('The bulbs were already broken');
 
   await logout(page);
-  await login(page, 'admin@utsavrent.in', 'admin');
+  await login(page, 'admin@utsavrent.in');
   await page.goto('/admin/disputes');
   const dispute = page.locator('.panel-box', { hasText: bookingNo });
   await expect(dispute).toBeVisible();
@@ -151,7 +151,7 @@ test('a damage claim can be disputed with photos and resolved by an admin', asyn
   await expect(page.getByText('No paid bookings in this period.')).toHaveCount(0);
 
   await logout(page);
-  await login(page, 'aarav@utsavrent.in', 'customer');
+  await login(page, 'aarav@utsavrent.in');
   await page.goto('/bookings');
   const settled = page.locator('.panel-box', { hasText: bookingNo });
   await expect(settled.getByText(/Deposit refunded/)).toBeVisible();

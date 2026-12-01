@@ -15,6 +15,7 @@ describe('admin menu', () => {
   it('marks the current page and updates its count after an action', async () => {
     let waiting = [{ id: 'l1', title: 'Sofa', type: 'rental', status: 'pending_review', images: [] }];
     mockApi({
+      'GET /admin/vendor-applications': page([], 3),
       'GET /admin/vendors': page([], 2),
       'GET /admin/listings': () => page(waiting),
       'GET /admin/disputes': page([]),
@@ -34,6 +35,7 @@ describe('admin menu', () => {
     const listings = await menu.findByRole('link', { name: 'Listings, 1 waiting' });
     expect(listings).toHaveAttribute('aria-current', 'page');
     expect(listings).toHaveAttribute('href', '/admin/listings');
+    expect(menu.getByRole('link', { name: 'Vendor applications, 3 waiting' })).toBeInTheDocument();
     expect(menu.getByRole('link', { name: 'Vendor KYC, 2 waiting' })).not.toHaveAttribute('aria-current');
     expect(menu.getByRole('link', { name: 'Disputes' })).toBeInTheDocument();
     expect(menu.getByRole('link', { name: 'Reports' })).toHaveAttribute('href', '/admin');

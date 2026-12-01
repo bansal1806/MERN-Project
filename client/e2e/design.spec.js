@@ -6,7 +6,10 @@ const WIDTHS = [320, 375, 768, 1280];
 const MAIN_BUTTONS = '.btn-primary, .btn-dark, .btn-outline, .btn-danger, .btn-danger-soft';
 
 const VISITS = [
-  { name: 'visitor', pages: ['/', '/browse', '/auth', '/auth?role=vendor&mode=register', '/terms', '/privacy'] },
+  {
+    name: 'visitor',
+    pages: ['/', '/browse', '/auth', '/auth?mode=register', '/become-a-vendor', '/terms', '/privacy'],
+  },
   {
     name: 'customer',
     email: 'aarav@utsavrent.in',
@@ -20,7 +23,7 @@ const VISITS = [
   {
     name: 'admin',
     email: 'admin@utsavrent.in',
-    pages: ['/admin', '/admin/vendors', '/admin/bookings', '/admin/disputes', '/admin/settings'],
+    pages: ['/admin', '/admin/applications', '/admin/vendors', '/admin/bookings', '/admin/disputes', '/admin/settings'],
   },
 ];
 
@@ -28,7 +31,7 @@ for (const visit of VISITS) {
   test(`${visit.name} pages fit every screen size and are accessible`, async ({ page }) => {
     test.setTimeout(180000);
     await page.emulateMedia({ reducedMotion: 'reduce' });
-    if (visit.email) await login(page, visit.email, visit.name);
+    if (visit.email) await login(page, visit.email);
 
     if (visit.name === 'customer') {
       await page.goto('/browse');
@@ -79,7 +82,7 @@ for (const visit of VISITS) {
 
 test('admin chart details are readable and never widen the page', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
-  await login(page, 'admin@utsavrent.in', 'admin');
+  await login(page, 'admin@utsavrent.in');
   await page.setViewportSize({ width: 1280, height: 800 });
   const chart = page.locator('.recharts-wrapper').first();
   const details = chart.locator('.recharts-tooltip-wrapper');

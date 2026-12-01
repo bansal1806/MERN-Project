@@ -3,6 +3,8 @@ import { AppError } from '../utils/AppError.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
 import { ACCESS_COOKIE, verifyAccessToken } from '../services/tokens.js';
 
+const ALLOWED_BEFORE_PASSWORD_CHANGE = new Set(['GET /api/v1/auth/me', 'PATCH /api/v1/users/me/password']);
+
 export const requireAuth = asyncHandler(async (req, res, next) => {
   const token = req.cookies?.[ACCESS_COOKIE];
   if (!token) throw new AppError(401, 'UNAUTHENTICATED', 'Please log in');
@@ -11,6 +13,9 @@ export const requireAuth = asyncHandler(async (req, res, next) => {
   const user = await User.findById(payload.sub);
   if (!user || user.isBlocked || user.status === 'deleted') {
     throw new AppError(401, 'UNAUTHENTICATED', 'Account not available');
+  }
+  if (user.mustChangePassword && !ALLOWED_BEFORE_PASSWORD_CHANGE.has(`${req.method} ${req.baseUrl}${req.path}`)) {
+    throw new AppError(403, 'PASSWORD_CHANGE_REQUIRED', 'Choose a new password before you continue');
   }
   req.user = user;
   next();

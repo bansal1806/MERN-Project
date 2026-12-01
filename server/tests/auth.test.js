@@ -64,43 +64,16 @@ describe('register', () => {
     expect(bad.res.body.error.code).toBe('VALIDATION_ERROR');
   });
 
-  test('vendor sign-up needs a business name and starts pending', async () => {
-    const missing = await register(api, { name: 'Vik', email: 'vik@example.com', role: 'vendor' });
-    expect(missing.res.status).toBe(400);
-
-    const ok = await register(api, {
-      name: 'Vik',
-      email: 'vik@example.com',
-      role: 'vendor',
-      businessName: 'Vik Tents',
-    });
-    expect(ok.res.status).toBe(201);
-    expect(ok.user).toMatchObject({ role: 'vendor', vendorStatus: 'pending', businessName: 'Vik Tents' });
-
-    const blocked = await api.get('/api/v1/vendor/listings').set('Cookie', ok.cookies);
-    expect(blocked.status).toBe(403);
-    expect(blocked.body.error.code).toBe('VENDOR_NOT_APPROVED');
-  });
-
-  test('admin sign-up needs the admin code', async () => {
-    const noCode = await register(api, { name: 'Boss', email: 'boss@example.com', role: 'admin' });
-    expect(noCode.res.status).toBe(403);
-    expect(noCode.res.body.error.code).toBe('ADMIN_CODE_INVALID');
-
-    const ok = await register(api, {
-      name: 'Boss',
-      email: 'boss@example.com',
-      role: 'admin',
-      adminCode: 'test-admin-code',
-    });
-    expect(ok.res.status).toBe(201);
-    await api.get('/api/v1/admin/reports/summary').set('Cookie', ok.cookies).expect(200);
+  test('creates a customer when no role is sent', async () => {
+    const { res, user } = await register(api, { name: 'Vik', email: 'vik@example.com', role: undefined });
+    expect(res.status).toBe(201);
+    expect(user).toMatchObject({ role: 'customer', mustChangePassword: false });
   });
 });
 
 describe('login, refresh and logout', () => {
   test('login sets cookies that unlock protected routes', async () => {
-    const { res, cookies } = await login(api, { email: 'neha@example.com', password: 'secret123', role: 'customer' });
+    const { res, cookies } = await login(api, { email: 'neha@example.com', password: 'secret123' });
     expect(res.status).toBe(200);
     const me = await api.get('/api/v1/users/me').set('Cookie', cookies).expect(200);
     expect(me.body.data.name).toBe('Neha');
@@ -109,14 +82,10 @@ describe('login, refresh and logout', () => {
     expect(auth.body.data.user.role).toBe('customer');
   });
 
-  test('wrong password is 401 and wrong role is 403', async () => {
-    const wrong = await login(api, { email: 'neha@example.com', password: 'nope-nope', role: 'customer' });
+  test('a wrong password is refused', async () => {
+    const wrong = await login(api, { email: 'neha@example.com', password: 'nope-nope' });
     expect(wrong.res.status).toBe(401);
     expect(wrong.res.body.message).toBe('Incorrect email or password');
-
-    const role = await login(api, { email: 'neha@example.com', password: 'secret123', role: 'admin' });
-    expect(role.res.status).toBe(403);
-    expect(role.res.body.error.code).toBe('ROLE_MISMATCH');
   });
 
   test('protected routes need the cookie', async () => {
@@ -126,13 +95,13 @@ describe('login, refresh and logout', () => {
   });
 
   test('customer cannot reach admin or vendor areas', async () => {
-    const { cookies } = await login(api, { email: 'neha@example.com', password: 'secret123', role: 'customer' });
+    const { cookies } = await login(api, { email: 'neha@example.com', password: 'secret123' });
     await api.get('/api/v1/admin/vendors').set('Cookie', cookies).expect(403);
     await api.get('/api/v1/vendor/listings').set('Cookie', cookies).expect(403);
   });
 
   test('refresh rotates the token and the old one stops working', async () => {
-    const { cookies } = await login(api, { email: 'neha@example.com', password: 'secret123', role: 'customer' });
+    const { cookies } = await login(api, { email: 'neha@example.com', password: 'secret123' });
     const refreshCookie = cookies.filter((c) => c.startsWith('refreshToken='));
 
     const first = await api.post('/api/v1/auth/refresh').set('Cookie', refreshCookie).expect(200);
@@ -141,7 +110,7 @@ describe('login, refresh and logout', () => {
   });
 
   test('logout revokes the refresh token and clears cookies', async () => {
-    const { cookies } = await login(api, { email: 'neha@example.com', password: 'secret123', role: 'customer' });
+    const { cookies } = await login(api, { email: 'neha@example.com', password: 'secret123' });
     const out = await api.post('/api/v1/auth/logout').set('Cookie', cookies).expect(200);
     expect(out.headers['set-cookie'].join(' ')).toMatch(/accessToken=;/);
     await api
@@ -169,7 +138,7 @@ describe('login rate limit', () => {
       api
         .post('/api/v1/auth/login')
         .set('X-Forwarded-For', '203.0.113.7')
-        .send({ email: 'neha@example.com', password, role: 'customer' });
+        .send({ email: 'neha@example.com', password });
 
     await attempt('secret123').expect(200);
     for (let i = 0; i < 5; i += 1) await attempt('wrong-pass').expect(401);

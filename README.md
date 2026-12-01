@@ -24,7 +24,7 @@ The API runs on Render's free tier, which sleeps when idle, so the first request
 
 ## Demo logins
 
-Run `npm run seed` in `server/` first. Every account uses the password **`utsav123`**.
+Run `npm run seed` in `server/` first. Everyone logs in on the same page, `/auth`, with just an email and password, and the app opens the right dashboard. Every demo account uses the password **`utsav123`**.
 
 | Role | Email | Notes |
 |---|---|---|
@@ -37,6 +37,16 @@ Run `npm run seed` in `server/` first. Every account uses the password **`utsav1
 | Customer | `aarav@utsavrent.in` | Has a completed booking and a pending payout |
 
 Coupons in the seed data: `XMAS10` and `WELCOME200`.
+
+## How accounts are created
+
+| Role | How they get an account |
+|---|---|
+| Customer | Registers on `/auth` |
+| Vendor | Applies on `/become-a-vendor`, which doesn't create an account. An admin reviews the application at `/admin/applications`, contacts the applicant, creates the account and personally sends the login details. The vendor then uploads KYC documents, and an admin checks them before the vendor can list anything. |
+| Admin | Is created on the server with `npm run create-admin -- email@example.com "Full Name"`, and is given the login details directly |
+
+Vendors and admins created this way get a random temporary password. It is shown once and stored only as a bcrypt hash. Until they choose their own password, the server blocks everything except checking, renewing or ending their session and changing the password. An admin can replace a vendor's lost temporary password until the vendor chooses their own. Applications can never change an existing account, so if the email or phone number is already in use, no account is created.
 
 ## Tech stack
 
@@ -134,7 +144,7 @@ erDiagram
   BOOKINGS ||--o{ MESSAGES : "chat thread"
 ```
 
-Other collections: `carts`, `availability_blocks`, `coupons`, `settings`, `audit_logs`, `webhook_events`, `refreshtokens`, `geo_cache`, `counters`.
+Other collections: `vendorapplications`, `carts`, `availability_blocks`, `coupons`, `settings`, `audit_logs`, `webhook_events`, `refreshtokens`, `geo_cache`, `counters`.
 
 Money is stored in paise (₹1 = 100). Bookings snapshot titles and prices, so later edits to a listing don't change past orders.
 
@@ -194,6 +204,7 @@ The API runs on `http://localhost:5000`, the app on `http://localhost:5173`, and
 | `npm run dev` | Start with nodemon |
 | `npm start` | Start for production |
 | `npm run seed` | Wipe and refill the database with demo data |
+| `npm run create-admin -- email "Full Name"` | Create an admin in the database set in `.env` and show their temporary password once |
 | `npm test` | Run all Jest tests (uses a temporary in-memory MongoDB) |
 | `npm run coverage` | Tests plus coverage report (fails under 60%) |
 | `npm run lint` / `npm run format` | ESLint / Prettier |
@@ -212,9 +223,9 @@ The API runs on `http://localhost:5000`, the app on `http://localhost:5173`, and
 
 | Level | Tool | What it covers | Run it |
 |---|---|---|---|
-| API and integration | Jest, Supertest, mongodb-memory-server | Every route: auth, roles, validation, money maths, state changes, webhooks, sockets (125 tests, 92% line coverage) | `cd server && npm test` |
-| Components | Vitest, React Testing Library | Login and register form, cart and checkout summary, booking timeline and actions, listing editor, pop-ups and toasts, admin actions and menu counts, money and API helpers | `cd client && npm test` |
-| End to end | Playwright (Chromium) | Search, cart and pay, vendor accept, delivery and return photos, damage claim, dispute with evidence, admin decision and review; vendor sign-up, KYC review and approval, listing create, edit and approval; every admin page and the dashboard menus; the marketing page, search and login renewal; role checks; main pages checked at 320, 375, 768 and 1280px for sideways scrolling, with axe accessibility checks at 375 and 1280px | `cd client && npx playwright install chromium && npm run e2e` |
+| API and integration | Jest, Supertest, mongodb-memory-server | Every route: auth, roles, validation, money maths, state changes, webhooks, sockets (140 tests, 92% line coverage) | `cd server && npm test` |
+| Components | Vitest, React Testing Library | Single login and customer registration, vendor application, one-time login details, required password change, cart and checkout summary, booking timeline and actions, listing editor, pop-ups and toasts, admin actions and menu counts, money and API helpers | `cd client && npm test` |
+| End to end | Playwright (Chromium) | Search, cart and pay, vendor accept, delivery and return photos, damage claim, dispute with evidence, admin decision and review; vendor application, admin-created account, required password change, KYC review and approval, listing create, edit and approval; every admin page and the dashboard menus; the marketing page, search and login renewal; role checks; main pages checked at 320, 375, 768 and 1280px for sideways scrolling, with axe accessibility checks at 375 and 1280px | `cd client && npx playwright install chromium && npm run e2e` |
 | Load | k6 | Search and cart pricing ramping to 5x peak, with p95 targets of 1.5 s for search and 2 s for cart | `cd server && npm run e2e:server`, then `k6 run load/search-and-checkout.k6.js` |
 
 Last load run (k6 v2.4, local machine, 250 virtual users at peak for 2 minutes): 11,738 requests, 0 failed, search p95 12 ms, cart pricing p95 31 ms. Render's free tier is slower, so treat these as the code's ceiling, not production numbers.
@@ -239,15 +250,15 @@ All endpoints are under `/api/v1` and return `{ success, data, meta? }` or `{ su
 
 | Area | Main endpoints |
 |---|---|
-| Auth | `POST /auth/register`, `/auth/login`, `/auth/refresh`, `/auth/logout`, `GET /auth/me` |
+| Auth | `POST /auth/register` (customers only), `/auth/login` (all roles), `/auth/refresh`, `/auth/logout`, `GET /auth/me` |
 | Catalogue | `GET /categories`, `/listings` (search by text, category, price, rating, distance, dates), `/listings/:id`, `/listings/:id/availability`, `/geocode` |
 | Cart and bookings | `GET/PUT /cart`, `POST /bookings/checkout`, `GET /bookings`, `/bookings/:id`, `/bookings/:id/invoice`, cancel, confirm-delivery, claim accept/dispute, pay-balance |
 | Payments | `POST /payments/verify`, `/payments/webhook` |
-| Vendor | `POST /vendors/apply`, `/vendor/listings` CRUD and date blocks, `/vendor/bookings` accept/reject/deliver/return/condition, `/vendor/earnings` |
+| Vendor | `POST /vendors/applications` (public application form), `POST /vendors/apply` (KYC details, vendors only), `/vendor/listings` CRUD and date blocks, `/vendor/bookings` accept/reject/deliver/return/condition, `/vendor/earnings` |
 | Services | `/requirements`, `/requirements/:id/quotes`, `/quotes/:id/counter`, accept, reject |
 | Community | `/reviews`, `/vendors/:id/reviews`, `/organisations`, `/notifications`, `/threads/:id/messages` |
 | Uploads | `POST /uploads?purpose=listing|handover|dispute|avatar|kyc`, `/uploads/sign` |
-| Admin | vendors and KYC, listings and featured, bookings and ops checks, disputes, payouts, payments, webhooks, categories, settings, coupons, users, reports, audit log |
+| Admin | vendor applications and accounts, vendors and KYC, listings and featured, bookings and ops checks, disputes, payouts, payments, webhooks, categories, settings, coupons, users, reports, audit log |
 
 ## Business rules implemented
 

@@ -10,6 +10,7 @@ const TERMS = {
       points: [
         'Customers can rent event items and ask vendors for quotes.',
         'Vendors own the items and provide the services. Utsav Rent does not own any stock.',
+        'Vendors apply through a form. Admins review each application, and create an account for the vendor if it is accepted.',
         'Admins check vendors and listings, settle disputes and release vendor payouts.',
       ],
     },
@@ -64,6 +65,7 @@ const PRIVACY = {
         'Account details: your name, email, a hashed version of your password and, if you add them, your phone number, photo and addresses.',
         'Activity: your bookings, quotes, messages, reviews, notifications and the photos you upload.',
         'Organisation details, if you add them for GST invoices.',
+        'Vendor applications: your name, email, phone number, business details and address, plus notes added by admins.',
         'Vendor details: business information, location, payout details and identity documents.',
       ],
     },
@@ -71,6 +73,7 @@ const PRIVACY = {
       heading: 'How we use it',
       points: [
         'We use this information to run bookings, payments, chat, refunds, disputes and vendor checks.',
+        'We use vendor applications to review your business, contact you and set up your account. Only admins can see them.',
         'Customer and vendor contact details stay hidden from each other until a booking is confirmed.',
         'Vendor identity documents are private. Admins open them using links that expire after 5 minutes.',
         'Admin actions are recorded so they can be checked later.',
@@ -100,7 +103,8 @@ const PRIVACY = {
         'You can update your details on your profile page.',
         'You can delete your account there once you have no active bookings. This removes your name, email, phone number, photo and addresses.',
         'Past bookings, including their event addresses, and payment records are kept. Messages, reviews and uploaded files may also remain.',
-        'Deleting a vendor account removes its payout details and pauses its listings. Its business details and identity documents remain.',
+        'Deleting a vendor account removes its application and payout details and pauses its listings. Its business details and identity documents remain.',
+        'Applications that do not lead to an account, including rejected ones, stay saved. They are not deleted automatically.',
         'For general questions, open an issue on the project’s GitHub page. Issues are public, so do not include personal information.',
       ],
     },

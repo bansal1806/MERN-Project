@@ -11,6 +11,6 @@ describe('AuthPage for someone already signed in', () => {
       user: { id: 'v1', name: 'Ramesh', role: 'vendor' },
     });
     expect(screen.getByText('Navigated away')).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /login as/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Log in' })).not.toBeInTheDocument();
   });
 });

@@ -8,7 +8,6 @@ export function setTestEnv(extra = {}) {
     JWT_ACCESS_SECRET: 'test-access-secret-that-is-long-enough-123',
     JWT_REFRESH_SECRET: 'test-refresh-secret-that-is-long-enough-456',
     BCRYPT_ROUNDS: '4',
-    ADMIN_SIGNUP_CODE: 'test-admin-code',
     ...extra,
   });
 }
@@ -61,6 +60,21 @@ export async function login(api, body) {
   return { res, cookies: cookiesFrom(res), user: res.body.data?.user };
 }
 
+export async function createAccount(ctx, { name, email, phone, role, businessName, password = 'secret123' }) {
+  const { hashPassword } = await import('../src/utils/password.js');
+  const { User, Vendor } = ctx.models;
+  const passwordHash = await hashPassword(password);
+  const account = await User.create({
+    name,
+    email,
+    role,
+    passwordHash,
+    ...(phone ? { phone: `+91${phone}` } : {}),
+  });
+  if (role === 'vendor') await Vendor.create({ userId: account._id, businessName, status: 'pending' });
+  return login(ctx.api, { email, password });
+}
+
 export async function pay(api, cookies, orderId, expected = 200) {
   const { signPayment, FAKE_KEY_SECRET } = await import('../src/services/gateway.js');
   const paymentId = `pay_test_${Math.random().toString(36).slice(2, 10)}`;
@@ -84,13 +98,12 @@ export async function makeMarket(ctx, { listing: listingOverrides = {} } = {}) {
   const { api, models } = ctx;
   const { Category, Listing, Vendor } = models;
 
-  const admin = await register(api, {
+  const admin = await createAccount(ctx, {
     name: 'Admin',
     email: `admin-${tag}@t.in`,
     role: 'admin',
-    adminCode: 'test-admin-code',
   });
-  const vendor = await register(api, {
+  const vendor = await createAccount(ctx, {
     name: 'Ramesh',
     email: `vendor-${tag}@t.in`,
     role: 'vendor',
