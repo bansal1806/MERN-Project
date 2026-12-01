@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { isValidTrip } from '../utils/trip';
 import { CartContext } from './contexts';
 
 const STORAGE_KEY = 'utsav_cart_v1';
+const TRIP_KEY = 'utsav_trip_v1';
 
 function readStoredCart() {
   try {
@@ -12,8 +14,18 @@ function readStoredCart() {
   }
 }
 
+function readStoredTrip() {
+  try {
+    const trip = JSON.parse(localStorage.getItem(TRIP_KEY));
+    return isValidTrip(trip) ? trip : null;
+  } catch {
+    return null;
+  }
+}
+
 export function CartProvider({ children }) {
   const [items, setItems] = useState(readStoredCart);
+  const [trip, setTrip] = useState(readStoredTrip);
 
   useEffect(() => {
     try {
@@ -22,6 +34,14 @@ export function CartProvider({ children }) {
       return;
     }
   }, [items]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(TRIP_KEY, JSON.stringify(trip));
+    } catch {
+      return;
+    }
+  }, [trip]);
 
   const addItem = useCallback((listing, qty = 1) => {
     setItems((current) => {
@@ -51,7 +71,10 @@ export function CartProvider({ children }) {
     );
   }, []);
 
-  const clear = useCallback(() => setItems([]), []);
+  const clear = useCallback(() => {
+    setItems([]);
+    setTrip(null);
+  }, []);
 
   const value = useMemo(
     () => ({
@@ -59,9 +82,11 @@ export function CartProvider({ children }) {
       addItem,
       setQty,
       clear,
+      trip,
+      setTrip,
       count: items.reduce((sum, i) => sum + i.qty, 0),
     }),
-    [items, addItem, setQty, clear],
+    [items, addItem, setQty, clear, trip],
   );
 
   return <CartContext.Provider value={value}>{children}</CartContext.Provider>;

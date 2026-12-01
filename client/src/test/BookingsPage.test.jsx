@@ -18,6 +18,7 @@ const booking = (overrides = {}) => ({
   amounts: { total: 450000, discount: 0, deposit: 200000 },
   payment: { paidAt: '2026-11-30T10:00:00.000Z', paidAmount: 450000 },
   handover: { deliveredAt: new Date().toISOString(), deliveryPhotos: ['https://img/d1.jpg'] },
+  reportBy: new Date(Date.now() + 3600000).toISOString(),
   ...overrides,
 });
 

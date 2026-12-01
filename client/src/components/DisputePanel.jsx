@@ -61,7 +61,7 @@ export default function DisputePanel({ bookingId, title, onClose }) {
           <X size={18} />
         </button>
       </div>
-      <ErrorBanner error={dispute.error || error} />
+      <ErrorBanner error={dispute.error || error} reveal />
       {dispute.loading ? (
         <Loading />
       ) : (
@@ -71,7 +71,9 @@ export default function DisputePanel({ bookingId, title, onClose }) {
               <StatusPill status={d.status} /> <strong>{statusLabel(d.reason)}</strong> raised by the {d.raisedByRole}
               {d.claimAmount > 0 && ` • claim ${rupees(d.claimAmount)}`}
             </p>
+            {d.evidence?.length > 0 && <p className="small strong">Evidence</p>}
             <Files urls={d.evidence} />
+            <p className="small strong">Messages</p>
             {d.decision?.at && (
               <div className="banner banner-info">
                 Decision: customer gets {rupees(d.decision.customerShare)}, vendor gets {rupees(d.decision.vendorShare)}
@@ -105,7 +107,7 @@ export default function DisputePanel({ bookingId, title, onClose }) {
                 </button>
               </form>
             )}
-            {d.status === 'open' && (
+            {d.status === 'open' && d.viewerRole !== 'admin' && (
               <small className="muted">An admin reviews the photos and decides within 72 hours.</small>
             )}
           </>

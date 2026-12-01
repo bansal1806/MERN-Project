@@ -19,7 +19,7 @@ export function mockApi(routes) {
         status: 404,
       });
     }
-    const result = typeof handler === 'function' ? handler(body) : handler;
+    const result = await (typeof handler === 'function' ? handler(body) : handler);
     const status = result?.httpStatus ?? 200;
     const payload = result?.httpStatus ? result.json : { success: true, data: result };
     return new Response(JSON.stringify(payload), { status, headers: { 'Content-Type': 'application/json' } });
@@ -29,7 +29,16 @@ export function mockApi(routes) {
 }
 
 export function renderPage(element, { path = '/', route = '/', user = customer, cart } = {}) {
-  const cartValue = cart ?? { items: [], count: 0, addItem: vi.fn(), setQty: vi.fn(), clear: vi.fn() };
+  const cartValue = {
+    items: [],
+    count: 0,
+    addItem: vi.fn(),
+    setQty: vi.fn(),
+    clear: vi.fn(),
+    trip: null,
+    setTrip: vi.fn(),
+    ...cart,
+  };
   return render(
     <AuthContext.Provider value={{ user, loading: false, saveSession: vi.fn(), refreshUser: vi.fn(), logout: vi.fn() }}>
       <CartContext.Provider value={cartValue}>

@@ -1,4 +1,4 @@
-import { useCallback, useContext, useState } from 'react';
+import { useCallback, useContext, useRef, useState } from 'react';
 import { useLocation } from 'react-router-dom';
 import {
   BarChart3,
@@ -37,8 +37,10 @@ import { useResource } from '../hooks/useResource';
 import { useSocketEvent } from '../hooks/useSocketEvent';
 import { useUi } from '../hooks/useUi';
 import { AdminChangedContext } from '../context/contexts';
+import { valueOrRemove } from '../utils/changes';
 import DashboardLayout from '../components/DashboardLayout';
 import VendorCredentials from '../components/VendorCredentials';
+import DisputePanel from '../components/DisputePanel';
 import {
   dateRange,
   daysFromToday,
@@ -147,10 +149,12 @@ const COUNT_KEYS = [
 
 function useAction() {
   const [error, setError] = useState(null);
+  const [busy, setBusy] = useState(false);
   const { toast, ask } = useUi();
   const onAdminChanged = useContext(AdminChangedContext);
   const run = async (fn, success) => {
     setError(null);
+    setBusy(true);
     try {
       await fn();
       toast(success);
@@ -159,15 +163,21 @@ function useAction() {
     } catch (err) {
       setError(err);
       return false;
+    } finally {
+      setBusy(false);
     }
   };
-  return { error, run, toast, ask };
+  return { error, busy, run, toast, ask };
 }
 
 function Feedback({ action, resource }) {
   return (
     <>
-      <ErrorBanner error={resource?.error || action.error} onRetry={resource?.error ? resource.reload : undefined} />
+      <ErrorBanner
+        error={resource?.error || action.error}
+        reveal={Boolean(action.error)}
+        onRetry={resource?.error ? resource.reload : undefined}
+      />
     </>
   );
 }
@@ -572,7 +582,8 @@ function Vendors() {
                   {v.userId?.name} • {v.userId?.email} • {v.userId?.phone || 'no phone'}
                 </p>
                 <p className="small">
-                  {v.vendorType.map(statusLabel).join(', ')} • {v.address} • PAN {v.pan || '—'} • GSTIN {v.gstin || '—'}
+                  {v.vendorType.map(statusLabel).join(', ')} • {v.address} • PAN {v.panMasked || '—'} • GSTIN{' '}
+                  {v.gstin || '—'}
                 </p>
               </div>
               <StatusPill status={v.status} />
@@ -597,6 +608,12 @@ function Vendors() {
   );
 }
 
+const PAUSED_BY = {
+  vendor: 'Paused by the vendor.',
+  admin: 'Paused by an admin.',
+  system: 'Paused automatically.',
+};
+
 function Listings() {
   const [status, setStatus] = useState('pending_review');
   const action = useAction();
@@ -604,15 +621,22 @@ function Listings() {
   const listings = useResource(load, { items: [], meta: {} });
 
   const update = async (l, next) => {
-    const reason =
-      next === 'rejected'
-        ? await action.ask({
-            title: `Reject ${l.title}?`,
-            label: 'Why is this listing rejected?',
-            confirmLabel: 'Reject listing',
-            danger: true,
-          })
-        : '';
+    const question = {
+      rejected: {
+        title: `Reject ${l.title}?`,
+        label: 'Why is this listing rejected?',
+        confirmLabel: 'Reject listing',
+        danger: true,
+      },
+      paused: {
+        title: `Pause ${l.title}?`,
+        message: 'Customers will not see it. The vendor cannot make it live again, but an admin can.',
+        label: 'Reason shown to the vendor',
+        confirmLabel: 'Pause listing',
+        danger: true,
+      },
+    }[next];
+    const reason = question ? await action.ask(question) : '';
     if (reason === null) return;
     if (
       await action.run(
@@ -621,6 +645,15 @@ function Listings() {
       )
     )
       listings.reload();
+  };
+
+  const makeLive = async (l) => {
+    const sure = await action.ask({
+      title: `Make ${l.title} live again?`,
+      message: `${PAUSED_BY[l.pausedBy] ?? 'This listing is paused.'} Customers will be able to see and book it.`,
+      confirmLabel: 'Make live',
+    });
+    if (sure) update(l, 'active');
   };
 
   const feature = async (l) => {
@@ -665,6 +698,14 @@ function Listings() {
                 {l.type === 'rental' ? `• ${rupees(l.pricePerDay)}/day` : `• from ${rupees(l.priceFrom)}`} •{' '}
                 {l.images?.length ?? 0} photos
               </small>
+              {l.status === 'paused' && l.pausedBy && (
+                <>
+                  <br />
+                  <small className="warn">
+                    {PAUSED_BY[l.pausedBy]} {l.statusReason}
+                  </small>
+                </>
+              )}
             </span>
             {l.status === 'pending_review' && (
               <>
@@ -675,6 +716,11 @@ function Listings() {
                   Reject
                 </button>
               </>
+            )}
+            {l.status === 'paused' && (
+              <button type="button" className="btn-primary small" disabled={action.busy} onClick={() => makeLive(l)}>
+                Make live
+              </button>
             )}
             {l.status === 'active' && (
               <>
@@ -693,17 +739,51 @@ function Listings() {
   );
 }
 
-function DisputeCard({ dispute, onDone, action }) {
+function DisputeCard({ dispute, onDone, onOpen, action }) {
   const deposit = dispute.bookingId?.amounts?.deposit ?? 0;
   const [vendorShare, setVendorShare] = useState(
     String(dispute.claimAmount ? Math.min(dispute.claimAmount, deposit) / 100 : 0),
   );
-  const vendorPaise = Math.min(deposit, toPaise(vendorShare || 0));
+  const vendorPaise = Math.max(0, Math.min(deposit, toPaise(vendorShare || 0)));
+  const customerPaise = deposit - vendorPaise;
   const b = dispute.bookingId;
+  const evidence = dispute.evidence ?? [];
+  const responses = dispute.responses ?? [];
+  const firstMessage = responses[0]?.message;
 
-  const resolve = async (body, success) => {
-    if (await action.run(() => api.patch(`/admin/disputes/${dispute.id}/resolve`, body), success)) onDone();
+  const resolve = async (body, question, success) => {
+    const note = await action.ask({
+      ...question,
+      label: 'Note for the customer and vendor',
+      danger: true,
+    });
+    if (note === null) return;
+    const request = () => api.patch(`/admin/disputes/${dispute.id}/resolve`, { ...body, ...(note ? { note } : {}) });
+    if (await action.run(request, success)) onDone();
   };
+
+  const split = () =>
+    resolve(
+      { vendorShare: vendorPaise, customerShare: customerPaise },
+      {
+        title: `Split the deposit for ${b?.bookingNo}?`,
+        message: `The vendor gets ${rupees(vendorPaise)} and the customer gets ${rupees(customerPaise)} back. You cannot undo this.`,
+        confirmLabel: 'Split deposit',
+      },
+      'Dispute resolved and deposit split.',
+    );
+
+  const refundAll = () =>
+    resolve(
+      { refundAll: true },
+      {
+        title: `Refund the customer in full for ${b?.bookingNo}?`,
+        message:
+          'This cancels the booking and refunds everything the customer paid, including the deposit. You cannot undo this.',
+        confirmLabel: 'Refund in full',
+      },
+      'Customer fully refunded.',
+    );
 
   return (
     <div className="panel-box mb-0">
@@ -714,7 +794,7 @@ function DisputeCard({ dispute, onDone, action }) {
           <p className="muted">
             {b?.customerId?.name} vs {b?.vendorId?.businessName} • {b && dateRange(b.startDate, b.endDate)}
           </p>
-          {dispute.message && <p>“{dispute.message}”</p>}
+          {firstMessage && <p>“{firstMessage}”</p>}
           <p className="small">
             Deposit held {rupees(deposit)} • Claimed {rupees(dispute.claimAmount)} • Booking total{' '}
             {rupees(b?.amounts?.total)}
@@ -736,7 +816,23 @@ function DisputeCard({ dispute, onDone, action }) {
           </div>
         ) : null,
       )}
-      {dispute.evidence?.length > 0 && <p className="small">{dispute.evidence.length} evidence files attached</p>}
+      {evidence.length > 0 && (
+        <div className="photo-strip">
+          <p>Dispute evidence</p>
+          <div>
+            {evidence.map((url) => (
+              <a key={url} href={url} target="_blank" rel="noreferrer">
+                <img src={url} alt="Dispute evidence" />
+              </a>
+            ))}
+          </div>
+        </div>
+      )}
+      <div className="action-row">
+        <button type="button" className="btn-outline" onClick={() => onOpen(dispute)}>
+          <FileText size={14} /> View evidence and messages ({responses.length})
+        </button>
+      </div>
       {dispute.status === 'open' && (
         <div className="inline-form">
           <label>
@@ -749,27 +845,11 @@ function DisputeCard({ dispute, onDone, action }) {
               onChange={(e) => setVendorShare(e.target.value)}
             />
           </label>
-          <span className="muted">Customer gets {rupees(deposit - vendorPaise)}</span>
-          <button
-            type="button"
-            className="btn-primary"
-            onClick={() =>
-              resolve(
-                {
-                  vendorShare: vendorPaise,
-                  customerShare: deposit - vendorPaise,
-                },
-                'Dispute resolved and deposit split.',
-              )
-            }
-          >
+          <span className="muted">Customer gets {rupees(customerPaise)}</span>
+          <button type="button" className="btn-primary" disabled={action.busy} onClick={split}>
             Split deposit
           </button>
-          <button
-            type="button"
-            className="btn-danger-soft"
-            onClick={() => resolve({ refundAll: true }, 'Customer fully refunded.')}
-          >
+          <button type="button" className="btn-danger-soft" disabled={action.busy} onClick={refundAll}>
             Refund customer in full
           </button>
         </div>
@@ -780,6 +860,7 @@ function DisputeCard({ dispute, onDone, action }) {
 
 function Disputes() {
   const [status, setStatus] = useState('open');
+  const [opened, setOpened] = useState(null);
   const action = useAction();
   const load = useCallback(() => apiList('/admin/disputes', { query: { status, limit: 50 } }), [status]);
   const disputes = useResource(load, { items: [], meta: {} });
@@ -800,7 +881,16 @@ function Disputes() {
       ) : disputes.data.items.length === 0 ? (
         <Empty title="No disputes">Nothing to resolve right now.</Empty>
       ) : (
-        disputes.data.items.map((d) => <DisputeCard key={d.id} dispute={d} onDone={disputes.reload} action={action} />)
+        disputes.data.items.map((d) => (
+          <DisputeCard key={d.id} dispute={d} onDone={disputes.reload} onOpen={setOpened} action={action} />
+        ))
+      )}
+      {opened && (
+        <DisputePanel
+          bookingId={opened.bookingId?.id ?? opened.bookingId?._id}
+          title={`Dispute for ${opened.bookingId?.bookingNo}`}
+          onClose={() => setOpened(null)}
+        />
       )}
     </div>
   );
@@ -923,6 +1013,12 @@ function Payouts() {
   const payouts = useResource(load, { items: [], meta: {} });
 
   const release = async (p) => {
+    const sure = await action.ask({
+      title: `Release ${rupees(p.amount)} to ${p.vendorId?.businessName}?`,
+      message: `This marks the ${statusLabel(p.stage).toLowerCase()} payout for ${p.bookingId?.bookingNo} as paid. Other payouts that are due for this booking will also be released. You cannot undo this.`,
+      confirmLabel: 'Release payout',
+    });
+    if (!sure) return;
     if (
       await action.run(
         () => api.post(`/admin/payouts/${p.bookingId?.id || p.bookingId?._id}/release`),
@@ -961,7 +1057,7 @@ function Payouts() {
             </span>
             <strong>{rupees(p.amount)}</strong>
             {status === 'pending' && (
-              <button type="button" className="btn-primary small" onClick={() => release(p)}>
+              <button type="button" className="btn-primary small" disabled={action.busy} onClick={() => release(p)}>
                 Release
               </button>
             )}
@@ -981,43 +1077,92 @@ const NEW_COUPON = {
   minOrder: '',
   validTo: '',
   usageLimit: '',
+  perUserLimit: 1,
 };
+
+function couponToForm(c) {
+  const amount = (paise) => (paise ? String(paise / 100) : '');
+  return {
+    code: c.code,
+    description: c.description ?? '',
+    type: c.type,
+    value: c.type === 'flat' ? c.value / 100 : c.value,
+    maxDiscount: amount(c.maxDiscount),
+    minOrder: amount(c.minOrder),
+    validTo: c.validTo?.slice(0, 10) ?? '',
+    usageLimit: c.usageLimit ? String(c.usageLimit) : '',
+    perUserLimit: c.perUserLimit ?? 1,
+  };
+}
+
+function couponNote(c) {
+  if (c.validTo && c.validTo.slice(0, 10) < daysFromToday(0)) return 'Expired. Edit the end date to use it again.';
+  if (c.usageLimit && c.usedCount >= c.usageLimit) return 'Fully used. Edit the total uses to use it again.';
+  return '';
+}
 
 function Coupons() {
   const [form, setForm] = useState(NEW_COUPON);
+  const [editing, setEditing] = useState(null);
+  const formRef = useRef(null);
   const action = useAction();
   const load = useCallback(() => apiList('/admin/coupons', { query: { limit: 50 } }), []);
   const coupons = useResource(load, { items: [], meta: {} });
   const set = (key) => (e) => setForm({ ...form, [key]: e.target.value });
 
-  const create = async (e) => {
+  const close = () => {
+    setEditing(null);
+    setForm(NEW_COUPON);
+  };
+
+  const edit = (c) => {
+    setEditing(c);
+    setForm(couponToForm(c));
+    formRef.current?.scrollIntoView?.({ block: 'center' });
+  };
+
+  const save = async (e) => {
     e.preventDefault();
     const body = {
-      code: form.code,
-      description: form.description || undefined,
+      ...(editing ? {} : { code: form.code }),
+      description: valueOrRemove(form.description, editing?.description),
       type: form.type,
       value: form.type === 'flat' ? toPaise(form.value) : Number(form.value),
-      maxDiscount: form.maxDiscount ? toPaise(form.maxDiscount) : undefined,
-      minOrder: form.minOrder ? toPaise(form.minOrder) : undefined,
-      validTo: form.validTo || undefined,
-      usageLimit: form.usageLimit ? Number(form.usageLimit) : undefined,
+      maxDiscount: valueOrRemove(toPaise(form.maxDiscount || 0), editing?.maxDiscount),
+      minOrder: toPaise(form.minOrder || 0),
+      validTo: valueOrRemove(form.validTo, editing?.validTo),
+      usageLimit: valueOrRemove(Number(form.usageLimit), editing?.usageLimit),
+      perUserLimit: Number(form.perUserLimit) || 1,
     };
-    if (await action.run(() => api.post('/admin/coupons', body), `Coupon ${form.code.toUpperCase()} created.`)) {
-      setForm(NEW_COUPON);
+    const request = () =>
+      editing ? api.patch(`/admin/coupons/${editing.id}`, body) : api.post('/admin/coupons', body);
+    const success = editing ? `${editing.code} saved.` : `Coupon ${form.code.toUpperCase()} created.`;
+    if (await action.run(request, success)) {
+      close();
       coupons.reload();
     }
   };
 
-  const deactivate = async (c) => {
-    if (await action.run(() => api.delete(`/admin/coupons/${c.id}`), `${c.code} switched off.`)) coupons.reload();
+  const toggle = async (c) => {
+    const request = () =>
+      c.isActive ? api.delete(`/admin/coupons/${c.id}`) : api.patch(`/admin/coupons/${c.id}`, { isActive: true });
+    if (await action.run(request, `${c.code} switched ${c.isActive ? 'off' : 'on'}.`)) coupons.reload();
   };
 
   return (
     <div className="stack">
-      <form onSubmit={create} className="panel-box form-grid mb-0">
+      <form ref={formRef} onSubmit={save} className="panel-box form-grid mb-0">
+        <h2 className="panel-title mb-0 span-2">{editing ? `Edit ${editing.code}` : 'New coupon'}</h2>
         <label>
           Code
-          <input required pattern="[A-Za-z0-9]{3,20}" value={form.code} onChange={set('code')} placeholder="DIWALI10" />
+          <input
+            required
+            disabled={Boolean(editing)}
+            pattern="[A-Za-z0-9]{3,20}"
+            value={form.code}
+            onChange={set('code')}
+            placeholder="DIWALI10"
+          />
         </label>
         <label>
           Type
@@ -1054,12 +1199,23 @@ function Coupons() {
           <input type="number" min={1} value={form.usageLimit} onChange={set('usageLimit')} />
         </label>
         <label>
+          Uses per customer
+          <input type="number" min={1} required value={form.perUserLimit} onChange={set('perUserLimit')} />
+        </label>
+        <label>
           Description
           <input value={form.description} onChange={set('description')} />
         </label>
-        <button type="submit" className="btn-primary span-2">
-          Create coupon
-        </button>
+        <div className="action-row span-2">
+          <button type="submit" className="btn-primary" disabled={action.busy}>
+            {editing ? 'Save changes' : 'Create coupon'}
+          </button>
+          {editing && (
+            <button type="button" className="btn-outline" onClick={close}>
+              Cancel
+            </button>
+          )}
+        </div>
       </form>
       <Feedback action={action} resource={coupons} />
       {coupons.data.items.map((c) => (
@@ -1073,13 +1229,25 @@ function Coupons() {
               {c.usageLimit ? `/${c.usageLimit}` : ''} {c.validTo ? `• until ${shortDate(c.validTo)}` : ''}{' '}
               {c.minOrder ? `• min ${rupees(c.minOrder)}` : ''}
             </small>
+            {couponNote(c) && (
+              <>
+                <br />
+                <small className="warn">{couponNote(c)}</small>
+              </>
+            )}
           </span>
           <StatusPill status={c.isActive ? 'active' : 'paused'} />
-          {c.isActive && (
-            <button type="button" className="btn-danger-soft small" onClick={() => deactivate(c)}>
-              Switch off
-            </button>
-          )}
+          <button type="button" className="btn-outline small" onClick={() => edit(c)}>
+            Edit
+          </button>
+          <button
+            type="button"
+            className={c.isActive ? 'btn-danger-soft small' : 'btn-outline small'}
+            disabled={action.busy}
+            onClick={() => toggle(c)}
+          >
+            {c.isActive ? 'Switch off' : 'Switch on'}
+          </button>
         </div>
       ))}
     </div>

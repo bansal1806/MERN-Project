@@ -5,16 +5,12 @@ import { api, apiList } from '../services/api';
 import { useAuth } from '../hooks/useAuth';
 import { useCart } from '../hooks/useCart';
 import { useResource } from '../hooks/useResource';
+import { useTripDates } from '../hooks/useTripDates';
 import { daysFromToday, imageOf, rupees, shortDate } from '../utils/format';
 import { unitPriceFor } from '../utils/listingForm';
+import { MAX_TRIP_DAYS } from '../utils/trip';
 import { ErrorBanner } from '../components/Feedback';
 import { DetailSkeleton } from '../components/ui/Skeleton';
-
-function addDays(iso, n) {
-  const d = new Date(`${iso}T00:00:00Z`);
-  d.setUTCDate(d.getUTCDate() + n);
-  return d.toISOString().slice(0, 10);
-}
 
 export default function ListingDetailPage() {
   const { id } = useParams();
@@ -23,8 +19,8 @@ export default function ListingDetailPage() {
   const { addItem } = useCart();
 
   const [qty, setQty] = useState(1);
-  const [startDate, setStartDate] = useState(() => daysFromToday(7));
-  const [days, setDays] = useState(2);
+  const tripDates = useTripDates();
+  const { startDate, endDate, days } = tripDates;
   const [photo, setPhoto] = useState(0);
   const [added, setAdded] = useState(false);
 
@@ -33,10 +29,10 @@ export default function ListingDetailPage() {
   const loadReviews = useCallback(() => apiList(`/listings/${id}/reviews`, { query: { limit: 5 } }), [id]);
   const reviews = useResource(loadReviews, { items: [], meta: {} });
 
-  const endDate = addDays(startDate, Math.max(1, days) - 1);
+  const datesValid = tripDates.isValid;
   const loadAvailability = useCallback(
-    () => api.get(`/listings/${id}/availability`, { startDate, endDate }),
-    [id, startDate, endDate],
+    () => (datesValid ? api.get(`/listings/${id}/availability`, { startDate, endDate }) : Promise.resolve(null)),
+    [id, startDate, endDate, datesValid],
   );
   const availability = useResource(loadAvailability);
 
@@ -49,12 +45,16 @@ export default function ListingDetailPage() {
   const vendor = item.vendorId;
   const isRental = item.type === 'rental';
   const unitPrice = unitPriceFor(item, qty);
+  const minDays = item.minDays || 1;
+  const maxDays = Math.min(item.maxDays || MAX_TRIP_DAYS, MAX_TRIP_DAYS);
+  const daysAllowed = days >= minDays && days <= maxDays;
   const hasDamageChart = Object.values(item.damageChart ?? {}).some((v) => v > 0);
 
   const handleAdd = () => {
     addItem({ ...item, id: item.id, image: imageOf(item) }, qty);
+    tripDates.save();
     setAdded(true);
-    setTimeout(() => navigate('/cart', { state: { startDate, days } }), 450);
+    setTimeout(() => navigate('/cart'), 450);
   };
 
   return (
@@ -146,31 +146,46 @@ export default function ListingDetailPage() {
                     type="date"
                     min={daysFromToday(0)}
                     value={startDate}
-                    onChange={(e) => setStartDate(e.target.value)}
+                    onChange={(e) => tripDates.setStartDate(e.target.value)}
                   />
                 </label>
                 <label>
                   Days
                   <input
                     type="number"
-                    min={item.minDays || 1}
-                    max={item.maxDays || 30}
+                    min={minDays}
+                    max={maxDays}
                     value={days}
-                    onChange={(e) => setDays(Math.max(1, Number(e.target.value)))}
+                    onChange={(e) => tripDates.setDays(e.target.value)}
                   />
                 </label>
               </div>
 
               <div className="availability-line">
                 <Package size={14} />
-                {availability.loading
-                  ? 'Checking availability...'
-                  : freeQty === null
-                    ? 'Could not check availability'
-                    : freeQty >= qty
-                      ? `${freeQty} available from ${shortDate(startDate)} to ${shortDate(endDate)}`
-                      : `Only ${freeQty} available for these dates`}
+                {!datesValid
+                  ? 'Choose a start date from today onwards, for up to 60 days'
+                  : availability.loading
+                    ? 'Checking availability...'
+                    : freeQty === null
+                      ? 'Could not check availability'
+                      : freeQty >= qty
+                        ? `${freeQty} available from ${shortDate(startDate)} to ${shortDate(endDate)}`
+                        : `Only ${freeQty} available for these dates`}
               </div>
+
+              {!daysAllowed && (
+                <p role="status" className="warn">
+                  This item can be rented for {minDays} to {maxDays} days.{' '}
+                  <button
+                    type="button"
+                    className="link-button strong"
+                    onClick={() => tripDates.setDays(days < minDays ? minDays : maxDays)}
+                  >
+                    Use {days < minDays ? minDays : maxDays} days
+                  </button>
+                </p>
+              )}
 
               {item.bulkPricing?.length > 0 && (
                 <div className="tier-table">
@@ -206,7 +221,12 @@ export default function ListingDetailPage() {
                   justifyContent: 'center',
                   padding: '0.75rem',
                 }}
-                disabled={(user && user.role !== 'customer') || (freeQty !== null && freeQty < qty)}
+                disabled={
+                  (user && user.role !== 'customer') ||
+                  !datesValid ||
+                  !daysAllowed ||
+                  (freeQty !== null && freeQty < qty)
+                }
               >
                 {added ? (
                   <>
@@ -249,9 +269,13 @@ export default function ListingDetailPage() {
                   ))}
                 </div>
               )}
-              <Link to="/quotes" className="btn-primary" style={{ justifyContent: 'center' }}>
-                Post a requirement for a quote
-              </Link>
+              {!user || user.role === 'customer' ? (
+                <Link to="/quotes" className="btn-primary" style={{ justifyContent: 'center' }}>
+                  Post a requirement for a quote
+                </Link>
+              ) : (
+                <small className="muted">Only customers can request quotes.</small>
+              )}
             </div>
           )}
 

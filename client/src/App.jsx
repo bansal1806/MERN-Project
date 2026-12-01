@@ -1,5 +1,5 @@
 import { lazy, Suspense } from 'react';
-import { Routes, Route, NavLink, Link, useNavigate, Navigate } from 'react-router-dom';
+import { Routes, Route, NavLink, Link, useLocation, useNavigate, Navigate } from 'react-router-dom';
 import { ShoppingCart, Compass, Store, ShieldCheck, LogIn, LogOut, CalendarCheck, FileText } from 'lucide-react';
 import { useAuth } from './hooks/useAuth';
 import { useCart } from './hooks/useCart';
@@ -25,10 +25,10 @@ import VendorPublicPage from './pages/VendorPublicPage';
 
 function ProtectedRoute({ allowedRoles, children }) {
   const { user, loading } = useAuth();
+  const { pathname, search } = useLocation();
   if (!user && loading) return <Loading />;
-  if (!user || !allowedRoles.includes(user.role)) {
-    return <Navigate to="/auth" replace />;
-  }
+  if (!user) return <Navigate to={`/auth?next=${encodeURIComponent(pathname + search)}`} replace />;
+  if (!allowedRoles.includes(user.role)) return <Navigate to={homeFor(user)} replace />;
   return children;
 }
 

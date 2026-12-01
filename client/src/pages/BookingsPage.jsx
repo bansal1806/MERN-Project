@@ -20,12 +20,14 @@ import { useResource } from '../hooks/useResource';
 import { useSocketEvent } from '../hooks/useSocketEvent';
 import { useUi } from '../hooks/useUi';
 import { dateRange, itemsTitle, rupees, shortDate, statusLabel } from '../utils/format';
-import { BOOKING_STEPS, DISPUTE_REASONS, SERVICE_STEPS } from '../utils/constants';
+import { BOOKING_STEPS, DELIVERY_PROBLEMS, NO_SHOW, SERVICE_STEPS } from '../utils/constants';
 import { Empty, ErrorBanner, Loading, StatusPill, SuccessBanner } from '../components/Feedback';
 import ChatPanel from '../components/ChatPanel';
 import Modal from '../components/ui/Modal';
 import DisputePanel from '../components/DisputePanel';
 import PhotoUploader from '../components/PhotoUploader';
+
+const REPORT_TIME = { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' };
 
 function Timeline({ booking }) {
   const steps = booking.source === 'quote' ? SERVICE_STEPS : BOOKING_STEPS;
@@ -202,6 +204,7 @@ export default function BookingsPage() {
       <SuccessBanner message={location.state?.message} />
       <ErrorBanner
         error={bookings.error || (modal ? null : actionError)}
+        reveal={Boolean(actionError)}
         onRetry={bookings.error ? reload : undefined}
       />
 
@@ -213,9 +216,7 @@ export default function BookingsPage() {
         const st = b.status;
         const paid = Boolean(b.payment?.paidAt);
         const balance = b.amounts.total - (b.payment?.paidAmount || 0);
-        const deliveredAgo = b.handover?.deliveredAt ? now - new Date(b.handover.deliveredAt).getTime() : null;
-        const canReport =
-          ['delivered', 'in_use'].includes(st) && deliveredAgo !== null && deliveredAgo < 2 * 3600 * 1000;
+        const canReport = Boolean(b.reportBy) && now < new Date(b.reportBy).getTime();
         const canNoShow = st === 'confirmed' && now > new Date(b.startDate).getTime();
 
         return (
@@ -262,6 +263,11 @@ export default function BookingsPage() {
             )}
             {st === 'completed' && b.depositRefund?.amount > 0 && (
               <p className="good">Deposit refunded: {rupees(b.depositRefund.amount)}</p>
+            )}
+            {canReport && (
+              <p className="muted">
+                Something wrong? Report it by {new Date(b.reportBy).toLocaleString('en-IN', REPORT_TIME)}.
+              </p>
             )}
             {st === 'cancelled' && b.cancellation?.refundAmount > 0 && (
               <p className="good">Refund: {rupees(b.cancellation.refundAmount)}</p>
@@ -327,7 +333,7 @@ export default function BookingsPage() {
                       reason: canNoShow ? 'no_show' : 'missing_item',
                       message: '',
                     });
-                    openModal({ type: 'dispute', booking: b });
+                    openModal({ type: 'dispute', booking: b, reasons: canNoShow ? [NO_SHOW] : DELIVERY_PROBLEMS });
                   }}
                 >
                   <AlertTriangle size={14} color="var(--color-marigold-600)" /> Report a problem
@@ -369,7 +375,7 @@ export default function BookingsPage() {
       {modal && (
         <Modal title="Booking form" onClose={() => setModal(null)} className="modal-card">
           <form onSubmit={submitModal} className="flex flex-col gap-3">
-            <ErrorBanner error={actionError} />
+            <ErrorBanner error={actionError} reveal />
             {modal.type === 'dispute' && (
               <>
                 <h3>Report a problem — {modal.booking.bookingNo}</h3>
@@ -378,7 +384,7 @@ export default function BookingsPage() {
                   value={form.reason}
                   onChange={(e) => setForm({ ...form, reason: e.target.value })}
                 >
-                  {DISPUTE_REASONS.map((r) => (
+                  {modal.reasons.map((r) => (
                     <option key={r.id} value={r.id}>
                       {r.label}
                     </option>

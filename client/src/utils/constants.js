@@ -22,8 +22,9 @@ export const BOOKING_STEPS = [
 
 export const SERVICE_STEPS = ['awaiting_payment', 'confirmed', 'delivered', 'in_use', 'completed'];
 
-export const DISPUTE_REASONS = [
-  { id: 'missing_item', label: 'Missing items (within 2 hours of delivery)' },
-  { id: 'quality', label: 'Quality problem (within 2 hours of delivery)' },
-  { id: 'no_show', label: 'Vendor did not show up' },
+export const DELIVERY_PROBLEMS = [
+  { id: 'missing_item', label: 'Something is missing' },
+  { id: 'quality', label: 'Quality problem' },
 ];
+
+export const NO_SHOW = { id: 'no_show', label: 'Vendor did not show up' };

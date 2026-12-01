@@ -140,8 +140,23 @@ test('a damage claim can be disputed with photos and resolved by an admin', asyn
   await page.goto('/admin/disputes');
   const dispute = page.locator('.panel-box', { hasText: bookingNo });
   await expect(dispute).toBeVisible();
+  await expect(dispute).toContainText('The bulbs were already broken at delivery.');
+  await expect(dispute.getByRole('img', { name: 'Dispute evidence' }).last()).toBeVisible();
+  await dispute.getByRole('button', { name: /View evidence and messages/ }).click();
+  const panel = page.locator('.dispute-card');
+  await expect(panel.locator('.dispute-thread')).toContainText('The bulbs were already broken');
+  const evidence = panel.locator('.dispute-thread a').first();
+  await expect(evidence.getByRole('img')).toBeVisible();
+  expect((await page.request.get(await evidence.getAttribute('href'))).status()).toBe(200);
+  await panel.getByRole('button', { name: 'Close' }).click();
+
   await dispute.getByRole('spinbutton').fill('200');
   await dispute.getByRole('button', { name: 'Split deposit' }).click();
+  await page.getByRole('button', { name: 'Go back' }).click();
+  await expect(dispute.getByRole('button', { name: 'Split deposit' })).toBeEnabled();
+  await dispute.getByRole('button', { name: 'Split deposit' }).click();
+  await page.getByRole('dialog').getByRole('textbox').fill('Some bulbs were damaged.');
+  await page.getByRole('dialog').getByRole('button', { name: 'Split deposit' }).click();
   await expect(page.getByText('Dispute resolved and deposit split.')).toBeVisible();
 
   await page.goto('/admin');

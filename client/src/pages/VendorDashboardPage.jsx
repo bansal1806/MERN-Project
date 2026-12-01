@@ -1,5 +1,5 @@
 import { useCallback, useState } from 'react';
-import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import {
   LayoutDashboard,
   Package,
@@ -25,6 +25,8 @@ import { useResource } from '../hooks/useResource';
 import { useSocketEvent } from '../hooks/useSocketEvent';
 import { useUi } from '../hooks/useUi';
 import { dateRange, daysFromToday, imageOf, itemsTitle, rupees, shortDate, toPaise } from '../utils/format';
+import { valueOrRemove } from '../utils/changes';
+import { quoteState } from '../utils/quotes';
 import { Empty, ErrorBanner, Loading, StatusPill } from '../components/Feedback';
 import PhotoUploader from '../components/PhotoUploader';
 import DashboardLayout from '../components/DashboardLayout';
@@ -96,6 +98,7 @@ const GROUPS = [
 const SECTION_IDS = GROUPS.flatMap((group) => group.items.map((item) => item.id));
 const QUICK_IDS = ['home', 'orders', 'listings', 'quotes'];
 const MIN_PHOTOS = 3;
+const TEAM_PAUSES = ['admin', 'system'];
 const PATH_TABS = { bookings: 'orders', requirements: 'quotes' };
 
 function useVendorTab() {
@@ -251,11 +254,13 @@ function OrderCard({ booking, focused, onDone, setError, onChat, onDispute }) {
   const [photos, setPhotos] = useState([]);
   const [condition, setCondition] = useState('good');
   const [claim, setClaim] = useState('');
+  const [busy, setBusy] = useState(false);
   const st = booking.status;
   const urls = photos.map((p) => p.url).filter(Boolean);
 
   const run = async (fn, success) => {
     setError(null);
+    setBusy(true);
     try {
       await fn();
       toast(success);
@@ -263,6 +268,8 @@ function OrderCard({ booking, focused, onDone, setError, onChat, onDispute }) {
       onDone();
     } catch (err) {
       setError(err);
+    } finally {
+      setBusy(false);
     }
   };
 
@@ -277,6 +284,21 @@ function OrderCard({ booking, focused, onDone, setError, onChat, onDispute }) {
     });
     if (reason !== null)
       run(() => api.post(`/vendor/bookings/${booking.id}/reject`, { reason }), 'Booking rejected and refunded.');
+  };
+
+  const cancel = async () => {
+    const reason = await ask({
+      title: `Cancel ${booking.bookingNo}?`,
+      message:
+        'The customer gets a full refund and may also get a credit. This adds a strike to your account. Too many strikes will suspend your shop. You cannot undo this.',
+      label: 'Why are you cancelling this booking?',
+      minLength: 3,
+      confirmLabel: 'Cancel booking',
+      cancelLabel: 'Keep booking',
+      danger: true,
+    });
+    if (reason !== null)
+      run(() => api.post(`/bookings/${booking.id}/cancel`, { reason }), 'Booking cancelled. The customer is refunded.');
   };
 
   return (
@@ -333,11 +355,12 @@ function OrderCard({ booking, focused, onDone, setError, onChat, onDispute }) {
             <button
               type="button"
               className="btn-primary"
+              disabled={busy}
               onClick={() => run(() => api.post(`/vendor/bookings/${booking.id}/accept`), 'Booking accepted.')}
             >
               <Check size={14} /> Accept
             </button>
-            <button type="button" className="btn-danger-soft" onClick={reject}>
+            <button type="button" className="btn-danger-soft" disabled={busy} onClick={reject}>
               <X size={14} /> Reject
             </button>
           </>
@@ -346,6 +369,7 @@ function OrderCard({ booking, focused, onDone, setError, onChat, onDispute }) {
           <button
             type="button"
             className="btn-primary"
+            disabled={busy}
             onClick={() =>
               run(
                 () =>
@@ -359,11 +383,16 @@ function OrderCard({ booking, focused, onDone, setError, onChat, onDispute }) {
             <Truck size={14} /> {booking.source === 'quote' ? 'Mark service delivered' : 'Mark delivered'}
           </button>
         )}
+        {st === 'confirmed' && (
+          <button type="button" className="btn-danger-soft" disabled={busy} onClick={cancel}>
+            <X size={14} /> Cancel booking
+          </button>
+        )}
         {st === 'in_use' && booking.source !== 'quote' && (
           <button
             type="button"
             className="btn-primary"
-            disabled={urls.length < MIN_PHOTOS}
+            disabled={busy || urls.length < MIN_PHOTOS}
             title={urls.length < MIN_PHOTOS ? `Upload at least ${MIN_PHOTOS} return photos` : undefined}
             onClick={() =>
               run(
@@ -384,6 +413,7 @@ function OrderCard({ booking, focused, onDone, setError, onChat, onDispute }) {
           <button
             type="button"
             className="btn-dark"
+            disabled={busy}
             onClick={() =>
               run(
                 () =>
@@ -428,7 +458,7 @@ function Orders({ focusId, onChat, onDispute, onChanged }) {
     : orders.data.items;
   return (
     <div className="stack">
-      <ErrorBanner error={orders.error || error} onRetry={orders.error ? reload : undefined} />
+      <ErrorBanner error={orders.error || error} reveal={Boolean(error)} onRetry={orders.error ? reload : undefined} />
       {orders.data.items.length === 0 && <Empty title="No orders yet">Bookings from customers appear here.</Empty>}
       {focusId && !items.some((b) => b.id === focusId) && (
         <p className="warn">That booking is not in your latest 50 orders.</p>
@@ -462,6 +492,7 @@ function Listings({ categories }) {
     setError(null);
     try {
       await api.patch(`/vendor/listings/${listing.id}`, { status });
+      toast(`${listing.title} ${status === 'paused' ? 'paused. Customers cannot see it now.' : 'is live again.'}`);
       listings.reload();
     } catch (err) {
       setError(err);
@@ -491,7 +522,7 @@ function Listings({ categories }) {
           }}
         />
       )}
-      <ErrorBanner error={listings.error || error} />
+      <ErrorBanner error={listings.error || error} reveal={Boolean(error)} />
       {listings.loading ? (
         <Loading />
       ) : listings.data.items.length === 0 ? (
@@ -509,6 +540,12 @@ function Listings({ categories }) {
                     ? `${rupees(l.pricePerDay)}/day • ${l.quantity} units${l.bulkPricing?.length ? ` • ${l.bulkPricing.length} bulk prices` : ''}`
                     : `${rupees(l.priceFrom)} – ${rupees(l.priceTo)}`}
                 </small>
+                {l.status === 'paused' && TEAM_PAUSES.includes(l.pausedBy) && (
+                  <small className="warn">
+                    {' '}
+                    • Paused by our team{l.statusReason ? `: ${l.statusReason}` : ''}. Contact us to make it live.
+                  </small>
+                )}
                 {l.status === 'rejected' && l.statusReason && (
                   <small className="warn"> • Rejected: {l.statusReason}</small>
                 )}
@@ -529,7 +566,7 @@ function Listings({ categories }) {
                   <Pause size={12} /> Pause
                 </button>
               )}
-              {l.status === 'paused' && (
+              {l.status === 'paused' && !TEAM_PAUSES.includes(l.pausedBy) && (
                 <button type="button" className="btn-outline small" onClick={() => setStatus(l, 'active')}>
                   <Play size={12} /> Resume
                 </button>
@@ -583,24 +620,33 @@ function ListingCalendar({ listingId }) {
   const loadDays = useCallback(() => api.get(`/vendor/listings/${listingId}/availability`, range), [listingId, range]);
   const calendar = useResource(loadDays);
 
-  const block = async () => {
+  const [busy, setBusy] = useState(false);
+  const isBlocked = (date) => calendar.data?.days.some((d) => d.date === date && d.blocked > 0);
+  const toUnblock = selected.filter(isBlocked);
+  const toBlock = selected.filter((date) => !isBlocked(date));
+  const count = (dates) => `${dates.length} day${dates.length === 1 ? '' : 's'}`;
+
+  const change = async (dates, path, body, done) => {
     setError(null);
+    setBusy(true);
     try {
-      await api.post(`/vendor/listings/${listingId}/blocks`, {
-        dates: selected,
-        reason: 'Blocked by vendor',
-      });
-      toast(`${selected.length} day${selected.length === 1 ? '' : 's'} blocked.`);
+      await api.post(`/vendor/listings/${listingId}/${path}`, { dates, ...body });
+      toast(`${count(dates)} ${done}.`);
       setSelected([]);
       calendar.reload();
     } catch (err) {
       setError(err);
+    } finally {
+      setBusy(false);
     }
   };
 
+  const block = () => change(toBlock, 'blocks', { reason: 'Blocked by vendor' }, 'blocked');
+  const unblock = () => change(toUnblock, 'blocks/remove', {}, 'unblocked');
+
   return (
     <div className="stack">
-      <ErrorBanner error={error || calendar.error} />
+      <ErrorBanner error={error || calendar.error} reveal={Boolean(error)} />
       {calendar.loading || !calendar.data ? (
         <Loading />
       ) : (
@@ -611,6 +657,7 @@ function ListingCalendar({ listingId }) {
               <button
                 key={d.date}
                 type="button"
+                aria-pressed={isSelected}
                 className={`calendar-day ${d.free === 0 ? 'full' : ''} ${isSelected ? 'selected' : ''}`}
                 onClick={() => setSelected(isSelected ? selected.filter((s) => s !== d.date) : [...selected, d.date])}
               >
@@ -623,28 +670,71 @@ function ListingCalendar({ listingId }) {
           })}
         </div>
       )}
-      <button type="button" className="btn-dark" disabled={selected.length === 0} onClick={block}>
-        Block {selected.length || ''} selected day
-        {selected.length === 1 ? '' : 's'} (maintenance or offline booking)
-      </button>
+      <p className="muted">
+        Select days to block them for maintenance or offline bookings. To open blocked days again, select and unblock
+        them. Customer bookings are not affected.
+      </p>
+      <div className="action-row">
+        <button type="button" className="btn-dark" disabled={busy || toBlock.length === 0} onClick={block}>
+          Block {toBlock.length > 0 ? count(toBlock) : 'days'}
+        </button>
+        <button type="button" className="btn-outline" disabled={busy || toUnblock.length === 0} onClick={unblock}>
+          Unblock {toUnblock.length > 0 ? count(toUnblock) : 'days'}
+        </button>
+      </div>
     </div>
   );
 }
 
 function QuoteRequest({ requirement, focused, onDone, onChat, setError }) {
-  const { toast } = useUi();
+  const { toast, ask } = useUi();
   const [amount, setAmount] = useState('');
   const [note, setNote] = useState('');
+  const [busy, setBusy] = useState(false);
   const quote = requirement.myQuote;
-  const last = quote?.rounds?.[quote.rounds.length - 1];
-  const myTurn = quote && ['sent', 'countered'].includes(quote.status) && last?.by === 'customer';
+  const quoteId = quote?._id || quote?.id;
+  const { last, open, myTurn, canCounter } = quote ? quoteState(quote, 'vendor') : {};
+
+  const act = async (path, success) => {
+    setError(null);
+    setBusy(true);
+    try {
+      await api.post(`/quotes/${quoteId}/${path}`);
+      toast(success);
+      onDone();
+    } catch (err) {
+      setError(err);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const agree = async () => {
+    const sure = await ask({
+      title: `Agree to ${rupees(last.amount)}?`,
+      message: 'The customer can then accept and pay at this price. You cannot change it afterwards.',
+      confirmLabel: 'Agree to price',
+    });
+    if (sure) act('agree', 'Price agreed. The customer can now accept and pay.');
+  };
+
+  const decline = async () => {
+    const sure = await ask({
+      title: 'Decline this quote?',
+      message: 'You cannot reopen it or send another quote for this requirement.',
+      confirmLabel: 'Decline quote',
+      cancelLabel: 'Keep quote',
+      danger: true,
+    });
+    if (sure) act('reject', 'Quote declined.');
+  };
 
   const send = async (e) => {
     e.preventDefault();
     setError(null);
     try {
       if (quote)
-        await api.post(`/quotes/${quote._id || quote.id}/counter`, {
+        await api.post(`/quotes/${quoteId}/counter`, {
           amount: toPaise(amount),
           message: note || undefined,
         });
@@ -684,12 +774,22 @@ function QuoteRequest({ requirement, focused, onDone, onChat, setError }) {
           {quote.rounds.map((r, i) => (
             <li key={`${r.at}-${i}`}>
               <strong>{r.by === 'vendor' ? 'You' : 'Customer'}:</strong> {rupees(r.amount)}{' '}
-              {r.message ? `— ${r.message}` : ''}
+              {r.agreed ? '— price agreed' : r.message ? `— ${r.message}` : ''}
             </li>
           ))}
         </ul>
       )}
-      {(!quote || myTurn) && (
+      {open && !myTurn && (
+        <p className="muted">
+          {last.agreed
+            ? `You agreed to ${rupees(last.amount)}. Waiting for the customer to accept and pay.`
+            : 'Waiting for the customer to answer your price.'}
+        </p>
+      )}
+      {myTurn && !canCounter && (
+        <p className="muted">All 3 counter-offers have been used. Agree to this price or decline.</p>
+      )}
+      {(!quote || canCounter) && (
         <form onSubmit={send} className="inline-form">
           <input
             type="number"
@@ -706,9 +806,21 @@ function QuoteRequest({ requirement, focused, onDone, onChat, setError }) {
         </form>
       )}
       {quote && (
-        <button type="button" className="btn-outline" onClick={() => onChat(quote)}>
-          <MessageCircle size={14} /> Chat with customer
-        </button>
+        <div className="action-row">
+          {myTurn && (
+            <button type="button" className="btn-primary" disabled={busy} onClick={agree}>
+              <Check size={14} /> Agree to {rupees(last.amount)}
+            </button>
+          )}
+          {open && (
+            <button type="button" className="btn-danger-soft" disabled={busy} onClick={decline}>
+              <X size={14} /> Decline
+            </button>
+          )}
+          <button type="button" className="btn-outline" onClick={() => onChat(quote)}>
+            <MessageCircle size={14} /> Chat with customer
+          </button>
+        </div>
       )}
     </div>
   );
@@ -725,7 +837,7 @@ function Quotes({ focusId, onChat }) {
   if (requests.loading) return <Loading label="Loading nearby requirements..." />;
   return (
     <div className="stack">
-      <ErrorBanner error={requests.error || error} />
+      <ErrorBanner error={requests.error || error} reveal={Boolean(error)} />
       {requests.data.items.length === 0 && (
         <Empty title="No open requirements nearby">
           Customers' event requirements in your service area show up here.
@@ -762,18 +874,17 @@ function ShopProfile({ vendor, onSaved }) {
   const save = async (e) => {
     e.preventDefault();
     setError(null);
-    const payout = {
-      ...(form.upiId ? { upiId: form.upiId } : {}),
-      ...(form.bankLast4 ? { bankLast4: form.bankLast4 } : {}),
-    };
     try {
       await api.patch('/vendors/me', {
         description: form.description,
         address: form.address,
         serviceRadiusKm: Number(form.serviceRadiusKm),
         ...(form.location ? { location: form.location } : {}),
-        ...(logo[0]?.url ? { logoUrl: logo[0].url } : {}),
-        ...(Object.keys(payout).length ? { payout } : {}),
+        logoUrl: valueOrRemove(logo[0]?.url, vendor.logoUrl),
+        payout: {
+          upiId: valueOrRemove(form.upiId.trim(), vendor.payout?.upiId),
+          bankLast4: valueOrRemove(form.bankLast4, vendor.payout?.bankLast4),
+        },
       });
       toast('Shop profile saved.');
       onSaved();
@@ -792,7 +903,7 @@ function ShopProfile({ vendor, onSaved }) {
           <ExternalLink size={12} /> Public page
         </Link>
       </div>
-      <ErrorBanner error={error} />
+      <ErrorBanner error={error} reveal />
       <div>
         <p className="small strong">Logo</p>
         <PhotoUploader
@@ -843,33 +954,26 @@ async function loadCounts() {
 }
 
 export default function VendorDashboardPage() {
+  const loadVendor = useCallback(() => api.get('/vendors/me'), []);
+  const vendor = useResource(loadVendor);
+
+  if (vendor.loading) return <Loading label="Loading your vendor account..." />;
+  if (vendor.error?.status === 404) return <Navigate to="/vendor/onboarding" replace />;
+  if (vendor.error) return <ErrorBanner error={vendor.error} onRetry={vendor.reload} />;
+  if (vendor.data.status !== 'approved') return <Navigate to="/vendor/onboarding" replace />;
+  return <Dashboard vendor={vendor.data} onVendorSaved={vendor.reload} />;
+}
+
+function Dashboard({ vendor: v, onVendorSaved }) {
   const { tab, focusId } = useVendorTab();
   const navigate = useNavigate();
   const [chat, setChat] = useState(null);
   const [disputeOf, setDisputeOf] = useState(null);
-  const loadVendor = useCallback(() => api.get('/vendors/me'), []);
-  const vendor = useResource(loadVendor);
   const loadCategories = useCallback(() => api.get('/categories'), []);
   const categories = useResource(loadCategories, []);
   const { data: counts, reload: refreshCounts } = useResource(loadCounts, {});
   useSocketEvent('booking:status', refreshCounts);
 
-  if (vendor.loading) return <Loading label="Loading your vendor account..." />;
-  if (vendor.error) {
-    const needsOnboarding = [403, 404].includes(vendor.error.status);
-    return (
-      <div className="panel-box">
-        <ErrorBanner error={vendor.error} onRetry={needsOnboarding ? undefined : vendor.reload} />
-        {needsOnboarding && (
-          <Link to="/vendor/onboarding" className="btn-primary">
-            Go to vendor onboarding
-          </Link>
-        )}
-      </div>
-    );
-  }
-
-  const v = vendor.data;
   const openChat = (thing) =>
     setChat({
       id: thing._id || thing.id,
@@ -895,14 +999,17 @@ export default function VendorDashboardPage() {
         <Orders
           focusId={focusId}
           onChat={openChat}
-          onChanged={refreshCounts}
+          onChanged={() => {
+            refreshCounts();
+            onVendorSaved();
+          }}
           onDispute={(b) => setDisputeOf({ id: b.id, title: `Dispute for ${b.bookingNo}` })}
         />
       )}
       {tab === 'listings' && <Listings categories={categories.data} />}
       {tab === 'calendar' && <Calendar />}
       {tab === 'quotes' && <Quotes focusId={focusId} onChat={openChat} />}
-      {tab === 'profile' && <ShopProfile key={v.updatedAt} vendor={v} onSaved={vendor.reload} />}
+      {tab === 'profile' && <ShopProfile key={v.updatedAt} vendor={v} onSaved={onVendorSaved} />}
 
       {disputeOf && (
         <DisputePanel bookingId={disputeOf.id} title={disputeOf.title} onClose={() => setDisputeOf(null)} />

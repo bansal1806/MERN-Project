@@ -8,11 +8,11 @@ import { useResource } from '../hooks/useResource';
 import { useSocketEvent } from '../hooks/useSocketEvent';
 import { useUi } from '../hooks/useUi';
 import { daysFromToday, rupees, shortDate, toPaise } from '../utils/format';
+import { MAX_COUNTERS, quoteState } from '../utils/quotes';
 import { Empty, ErrorBanner, Loading, StatusPill } from '../components/Feedback';
 import AddressSearch from '../components/AddressSearch';
 import ChatPanel from '../components/ChatPanel';
 
-const MAX_COUNTERS = 3;
 const EMPTY = {
   eventType: '',
   eventDate: '',
@@ -26,14 +26,14 @@ const EMPTY = {
 
 function QuoteCard({ quote, requirement, onChanged, onChat, setError }) {
   const { user } = useAuth();
-  const { toast } = useUi();
+  const { toast, ask } = useUi();
   const navigate = useNavigate();
   const [counter, setCounter] = useState('');
   const [payment, setPayment] = useState('advance');
-  const last = quote.rounds[quote.rounds.length - 1];
-  const countersUsed = quote.rounds.length - 1;
-  const open = ['sent', 'countered'].includes(quote.status) && requirement.status === 'open';
-  const myTurn = open && last.by === 'vendor';
+  const state = quoteState(quote, 'customer');
+  const { last, countersUsed } = state;
+  const open = state.open && requirement.status === 'open';
+  const myTurn = open && state.myTurn;
 
   const act = async (fn, success) => {
     setError(null);
@@ -68,6 +68,17 @@ function QuoteCard({ quote, requirement, onChanged, onChat, setError }) {
       }
     }, 'Quote accepted.');
 
+  const decline = async () => {
+    const sure = await ask({
+      title: `Decline the quote from ${quote.vendorId?.businessName}?`,
+      message: 'You cannot reopen it, and this vendor cannot send another quote for this requirement.',
+      confirmLabel: 'Decline quote',
+      cancelLabel: 'Keep quote',
+      danger: true,
+    });
+    if (sure) act(() => api.post(`/quotes/${quote.id}/reject`), 'Quote declined.');
+  };
+
   return (
     <div className="quote-card">
       <div>
@@ -79,7 +90,7 @@ function QuoteCard({ quote, requirement, onChanged, onChat, setError }) {
           {quote.rounds.map((r, i) => (
             <li key={`${r.at}-${i}`}>
               <strong>{r.by === 'vendor' ? 'Vendor' : 'You'}:</strong> {rupees(r.amount)}{' '}
-              {r.message ? `— ${r.message}` : ''}
+              {r.agreed ? '— agreed to your price' : r.message ? `— ${r.message}` : ''}
             </li>
           ))}
         </ul>
@@ -89,7 +100,7 @@ function QuoteCard({ quote, requirement, onChanged, onChat, setError }) {
       </div>
 
       <div className="quote-actions">
-        {myTurn && countersUsed < MAX_COUNTERS && (
+        {open && state.canCounter && (
           <div className="inline-form">
             <input
               type="number"
@@ -125,16 +136,14 @@ function QuoteCard({ quote, requirement, onChanged, onChat, setError }) {
             <button type="button" className="btn-primary" onClick={accept}>
               <CheckCircle size={14} /> Accept and pay
             </button>
-            <button
-              type="button"
-              className="btn-danger-soft"
-              onClick={() => act(() => api.post(`/quotes/${quote.id}/reject`), 'Quote declined.')}
-            >
-              <XCircle size={14} /> Decline
-            </button>
           </div>
         )}
-        {open && !myTurn && <small className="muted">Waiting for the vendor to respond to your counter.</small>}
+        {open && (
+          <button type="button" className="btn-danger-soft" onClick={decline}>
+            <XCircle size={14} /> Decline
+          </button>
+        )}
+        {open && !myTurn && <small className="muted">Waiting for the vendor to answer your price.</small>}
         <button type="button" className="btn-outline" onClick={() => onChat(quote)}>
           <MessageCircle size={14} /> Chat
         </button>
@@ -160,7 +169,7 @@ export default function QuotesPage() {
     e.preventDefault();
     setError(null);
     if (!form.location) {
-      setError('Search and pick the venue area so nearby vendors can be notified.');
+      setError({ message: 'Search and pick the venue area so nearby vendors can be notified.' });
       return;
     }
     try {
@@ -196,7 +205,11 @@ export default function QuotesPage() {
         </p>
       </div>
 
-      <ErrorBanner error={error || requirements.error} onRetry={requirements.error ? reload : undefined} />
+      <ErrorBanner
+        error={error || requirements.error}
+        reveal={Boolean(error)}
+        onRetry={requirements.error ? reload : undefined}
+      />
 
       <form onSubmit={post} className="panel-box form-grid mb-0">
         <label>

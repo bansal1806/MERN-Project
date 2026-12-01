@@ -31,13 +31,14 @@ const TERMS = {
         'From 2 to 7 days before: 75% of what you paid, not counting the deposit.',
         'Less than 48 hours before: 25% of what you paid, not counting the deposit.',
         'Your deposit is always refunded in full if you cancel.',
+        'If a vendor cancels a confirmed booking, you get a full refund and ₹200 credit, and the vendor gets a strike. 3 strikes in 90 days suspend their account.',
       ],
     },
     {
       heading: 'Handovers, deposits and damage',
       points: [
         'For rentals, vendors add at least 3 photos at delivery and 3 at return.',
-        'Report missing items or quality problems within 2 hours of delivery.',
+        'For rentals, report missing items or quality problems within 2 hours of delivery. For services, you have 48 hours after you confirm the service.',
         'After a good return, your deposit is refunded once the 48-hour window ends.',
         'Vendors have 24 hours after pickup to report damage. You have 48 hours to accept or dispute a claim. If you do not answer, it is accepted.',
         'If you dispute a claim, an admin compares the photos and decides how to split the deposit.',
