@@ -78,7 +78,7 @@ Vendors and admins created this way get a random temporary password. It is shown
 
 Stretch features:
 - Swagger docs at `/api-docs`, generated from the routes and their Zod schemas.
-- Jest tests at **92% line coverage**, Vitest component tests, and Playwright end-to-end tests in a real browser.
+- Jest tests at **93% line coverage**, Vitest component tests, and Playwright end-to-end tests in a real browser.
 - A k6 load test for search and checkout at 5x peak (`server/load/search-and-checkout.k6.js`).
 - GitHub Actions CI.
 - Search with event venue, distance, price and rating filters, and a Leaflet/OpenStreetMap results map.
@@ -223,9 +223,9 @@ The API runs on `http://localhost:5000`, the app on `http://localhost:5173`, and
 
 | Level | Tool | What it covers | Run it |
 |---|---|---|---|
-| API and integration | Jest, Supertest, mongodb-memory-server | Every route: auth, roles, validation, money maths, state changes, webhooks, sockets (140 tests, 92% line coverage) | `cd server && npm test` |
-| Components | Vitest, React Testing Library | Single login and customer registration, vendor application, one-time login details, required password change, cart and checkout summary, booking timeline and actions, listing editor, pop-ups and toasts, admin actions and menu counts, money and API helpers | `cd client && npm test` |
-| End to end | Playwright (Chromium) | Search, cart and pay, vendor accept, delivery and return photos, damage claim, dispute with evidence, admin decision and review; vendor application, admin-created account, required password change, KYC review and approval, listing create, edit and approval; every admin page and the dashboard menus; the marketing page, search and login renewal; role checks; main pages checked at 320, 375, 768, 861 and 1280px for sideways scrolling and header layout, with axe accessibility checks at 375 and 1280px | `cd client && npx playwright install chromium && npm run e2e` |
+| API and integration | Jest, Supertest, mongodb-memory-server | Every route: auth, roles, validation, money maths, state changes, requests sent at the same time, webhooks, sockets (164 tests, 93% line coverage) | `cd server && npm test` |
+| Components | Vitest, React Testing Library | Single login and customer registration, vendor application, one-time login details, required password change, saved booking dates, slow-connection checkout, quote rules, dispute evidence, refund and payout confirmations, vendor cancellations, blocked dates, paused listings, coupon edits, report deadlines, notifications, clearing saved details, cart and checkout summary, booking timeline and actions, listing editor, pop-ups and toasts, admin actions and menu counts, money and API helpers | `cd client && npm test` |
+| End to end | Playwright (Chromium) | Booking dates and the cart kept through login, quotes agreed after the last counter-offer, payout confirmation; vendor cancellation and refund, unblocking dates, admin pauses, coupon edits, saved-address search, minimum rental days, reporting a service problem and protecting the last admin; marking notifications as read and clearing saved details; search, cart and pay, vendor accept, delivery and return photos, damage claim, dispute with evidence, admin decision and review; vendor application, admin-created account, required password change, KYC review and approval, listing create, edit and approval; every admin page and the dashboard menus; the marketing page, search and login renewal; role checks; main pages checked at 320, 375, 768, 861 and 1280px for sideways scrolling and header layout, with axe accessibility checks at 375 and 1280px | `cd client && npx playwright install chromium && npm run e2e` |
 | Load | k6 | Search and cart pricing ramping to 5x peak, with p95 targets of 1.5 s for search and 2 s for cart | `cd server && npm run e2e:server`, then `k6 run load/search-and-checkout.k6.js` |
 
 Last load run (k6 v2.4, local machine, 250 virtual users at peak for 2 minutes): 11,738 requests, 0 failed, search p95 12 ms, cart pricing p95 31 ms. Render's free tier is slower, so treat these as the code's ceiling, not production numbers.
@@ -254,8 +254,8 @@ All endpoints are under `/api/v1` and return `{ success, data, meta? }` or `{ su
 | Catalogue | `GET /categories`, `/listings` (search by text, category, price, rating, distance, dates), `/listings/:id`, `/listings/:id/availability`, `/geocode` |
 | Cart and bookings | `GET/PUT /cart`, `POST /bookings/checkout`, `GET /bookings`, `/bookings/:id`, `/bookings/:id/invoice`, cancel, confirm-delivery, claim accept/dispute, pay-balance |
 | Payments | `POST /payments/verify`, `/payments/webhook` |
-| Vendor | `POST /vendors/applications` (public application form), `POST /vendors/apply` (KYC details, vendors only), `/vendor/listings` CRUD and date blocks, `/vendor/bookings` accept/reject/deliver/return/condition, `/vendor/earnings` |
-| Services | `/requirements`, `/requirements/:id/quotes`, `/quotes/:id/counter`, accept, reject |
+| Vendor | `POST /vendors/applications` (public application form), `POST /vendors/apply` (KYC details, vendors only), `/vendor/listings` CRUD, `/vendor/listings/:id/blocks` and `/blocks/remove`, `POST /bookings/:id/cancel`, `/vendor/bookings` accept/reject/deliver/return/condition, `/vendor/earnings` |
+| Services | `/requirements`, `/requirements/:id/quotes`, `/quotes/:id/counter`, agree (vendor), accept (customer), reject (either side) |
 | Community | `/reviews`, `/vendors/:id/reviews`, `/organisations`, `/notifications`, `/threads/:id/messages` |
 | Uploads | `POST /uploads?purpose=listing|handover|dispute|avatar|kyc`, `/uploads/sign` |
 | Admin | vendor applications and accounts, vendors and KYC, listings and featured, bookings and ops checks, disputes, payouts, payments, webhooks, categories, settings, coupons, users, reports, audit log |
@@ -264,10 +264,13 @@ All endpoints are under `/api/v1` and return `{ success, data, meta? }` or `{ su
 
 - **Fees:** 12% commission on rentals (8% for repeat customers), 8% on services, a 2% convenience fee (₹29–₹199), 5% damage protection (minimum ₹99, covers up to ₹5,000), a 10% delivery and setup margin, GST at 18% on platform fees, and a 2% gateway fee deducted from the vendor's share. Admins can change all of these at `/admin/settings`.
 - **Deposits** are capped at the rent, with a ₹200 minimum, and refunded after a good return.
-- **Cancellation:** 7+ days before the start, a full refund minus the convenience fee; 2–7 days, 75% back; under 48 hours, 25% back. The deposit is always refunded. A vendor who cancels gives the customer a ₹200 credit and gets a strike; 3 strikes in 90 days suspend the vendor.
+- **Cancellation:** 7+ days before the start, a full refund minus the convenience fee; 2–7 days, 75% back; under 48 hours, 25% back. The deposit is always refunded. A vendor who cancels gives the customer a ₹200 credit and gets a strike; 3 strikes in 90 days suspend the vendor. A vendor who has already been paid for part of the booking cannot cancel it themselves. Cancelling removes any unpaid payout for the booking, and refunds are sent only after the cancellation is saved.
 - **Damage:** the vendor reports within 24 hours of pickup, otherwise the return counts as good. The claim comes from the listing's damage chart and is capped at the deposit plus protection. The customer accepts or disputes within 48 hours; no reply counts as accepted. Protection pays the claim before the deposit is touched.
-- **Problems** must be reported within 2 hours of delivery. No-shows can be reported after the start date, and admins can refund in full.
+- **Problems** must be reported within 2 hours of delivery for rentals, or within 48 hours of the customer confirming a service. The API sends the exact deadline as `reportBy`. No-shows can be reported after the start date, and admins can refund in full.
 - **Services:** the customer pays a 30% advance (or the full amount). 30% of the vendor's share is released at confirmation, and the balance after completion.
-- **Quality:** a rating below 3.5 after 10 reviews flags the vendor; below 3.0 pauses their listings. A new vendor's first 5 bookings get an operations check.
+- **Quotes:** up to 3 counter-offers in total. On their turn, the vendor can agree to the customer's price. This doesn't count as a counter-offer, and the customer then accepts and pays, or declines. Either side can decline while the quote is open.
+- **Quality:** a rating below 3.5 after 10 reviews flags the vendor; below 3.0 pauses their listings. Vendors can undo their own pauses, but only an admin can undo a pause made by an admin or caused by low ratings. A new vendor's first 5 bookings get an operations check.
+- **Saved details:** customers can remove their phone number, photo and billing details. Vendors can remove their logo, but must keep a phone number and at least one payout method.
+- **Admins:** the last admin who can log in cannot delete their account.
 - **Contact masking:** phone numbers and addresses stay hidden, and phone numbers and emails in chat are masked, until a booking is confirmed.
 - **Repeat bookings** earn the customer a 5% credit, which can be spent at checkout.
