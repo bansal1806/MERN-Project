@@ -19,12 +19,21 @@ The API runs on Render's free tier, which sleeps when idle, so the first request
 
 | Member | Built |
 |---|---|
-| Shourya Bansal | Backend API: auth, catalogue, bookings, payments, uploads, real-time, admin, jobs, tests, CI |
-| Mahim | Frontend: React screens for customers, vendors and admins |
+| Mahim ([@MahimOG](https://github.com/MahimOG)) | Frontend and database |
+| Shourya Bansal ([@bansal1806](https://github.com/bansal1806)) | Backend API, login and security, payments, scheduled jobs |
+
+## What each role can do
+
+| Role | Main features |
+|---|---|
+| Visitor | Search by item, venue, date, price, rating and distance; see results in a grid or on a map; view listings and vendors; apply to become a vendor |
+| Customer | Book rentals for the dates they choose, use coupons and credit, pay with Razorpay and download GST invoices. They can also chat, confirm deliveries, report problems, answer damage claims, request and negotiate quotes, and write reviews |
+| Vendor | Complete KYC, manage listings and blocked dates, and accept, reject or cancel bookings. They also upload delivery and return photos, claim for damage, send quotes and track earnings |
+| Admin | Review vendor applications, KYC documents and listings, settle disputes using photos and messages, and release payouts. They also manage users, categories, coupons and platform settings, and view reports, payments and the audit log |
 
 ## Demo logins
 
-Run `npm run seed` in `server/` first. Everyone logs in on the same page, `/auth`, with just an email and password, and the app opens the right dashboard. Every demo account uses the password **`utsav123`**.
+Everyone logs in on the same page, `/auth`, with just an email and password, and the app opens the right dashboard. Every demo account uses the password **`utsav123`**. These accounts come from the seed data, which the [local demo](#quick-start-local-demo) loads for you.
 
 | Role | Email | Notes |
 |---|---|---|
@@ -36,7 +45,7 @@ Run `npm run seed` in `server/` first. Everyone logs in on the same page, `/auth
 | Customer | `rohit@utsavrent.in` | College fest organiser with GST details |
 | Customer | `aarav@utsavrent.in` | Has a completed booking and a pending payout |
 
-Coupons in the seed data: `XMAS10` and `WELCOME200`.
+The seed data also includes the coupons `XMAS10` and `WELCOME200`, and a new vendor application from Saini Flower House.
 
 ## How accounts are created
 
@@ -58,13 +67,16 @@ Vendors and admins created this way get a random temporary password. It is shown
 | Security | Helmet, strict CORS, express-rate-limit, express-mongo-sanitize, ownership checks, audit log |
 | Payments | Razorpay test mode: orders, signature check, idempotent webhook, refunds; simulated payouts |
 | Files | Multer + Cloudinary; KYC stored privately with short-lived links |
-| Real-time | Socket.IO with cookie auth |
+| Real-time | Socket.IO, signed in with the login cookie or a 60-second ticket |
 | Jobs | node-cron |
 | Cache | Redis (Upstash) when `REDIS_URL` is set, in-memory otherwise |
 | Email | Nodemailer when SMTP is set |
-| Maps | OpenStreetMap Nominatim geocoding (cached) |
-| Docs and tests | Swagger UI, Jest + Supertest + mongodb-memory-server, ESLint + Prettier, GitHub Actions |
-| Frontend | React + Vite, Tailwind CSS with shared design tokens, and self-hosted Fraunces, Inter and Yatra One fonts |
+| Maps | Leaflet with OpenStreetMap tiles, and cached Nominatim address search |
+| Invoices | PDFKit |
+| API docs | Swagger UI, generated from the routes and Zod schemas |
+| Testing | Jest, Supertest and mongodb-memory-server; Vitest and React Testing Library; Playwright with axe; k6 |
+| Code quality | ESLint, Prettier and GitHub Actions |
+| Frontend | React 19, Vite 8, React Router 7, Tailwind CSS 4 with shared design tokens, Recharts, and self-hosted Fraunces, Inter and Yatra One fonts |
 
 ## Advanced features
 
@@ -144,7 +156,7 @@ erDiagram
   BOOKINGS ||--o{ MESSAGES : "chat thread"
 ```
 
-Other collections: `vendorapplications`, `carts`, `availability_blocks`, `coupons`, `settings`, `audit_logs`, `webhook_events`, `refreshtokens`, `geo_cache`, `counters`.
+Other collections: `vendorapplications` (becomes a user and vendor when an admin creates the account), `carts`, `availability_blocks`, `coupons`, `settings`, `audit_logs`, `webhook_events`, `refreshtokens`, `geo_cache`, `counters`.
 
 Money is stored in paise (₹1 = 100). Bookings snapshot titles and prices, so later edits to a listing don't change past orders.
 
@@ -172,30 +184,115 @@ stateDiagram-v2
   disputed --> cancelled: admin refunds in full
 ```
 
+If a customer reports a problem in time, a `delivered` or `in_use` booking also moves to `disputed`.
+
+## Project structure
+
+```text
+.
+├── client/              React app
+│   ├── e2e/             Playwright tests
+│   ├── public/          Logo and images
+│   └── src/
+│       ├── components/  Shared components, UI kit and landing page art
+│       ├── context/     Login, cart and pop-up state
+│       ├── hooks/       Reusable React hooks
+│       ├── pages/       One file per screen
+│       ├── services/    API, payments and Socket.IO
+│       ├── test/        Vitest tests
+│       └── utils/       Dates, prices, quotes and other helpers
+├── server/              Express API
+│   ├── load/            k6 load test
+│   ├── scripts/         Seed data, admin creation and the local demo server
+│   ├── src/
+│   │   ├── config/      Environment, database and business settings
+│   │   ├── controllers/ Request handlers
+│   │   ├── docs/        Swagger generator
+│   │   ├── jobs/        Scheduled jobs
+│   │   ├── middlewares/ Login, roles, validation, uploads, rate limits and errors
+│   │   ├── models/      Mongoose schemas and indexes
+│   │   ├── routes/      API routes
+│   │   ├── services/    Business rules
+│   │   ├── sockets/     Socket.IO events
+│   │   ├── utils/       Shared helpers
+│   │   └── validators/  Zod schemas
+│   └── tests/           Jest tests
+├── docs/                Slides and diagrams
+└── render.yaml          Render deployment settings
+```
+
 ## Run it locally
 
-You need Node.js 20+ and a MongoDB Atlas cluster. The free M0 tier works, and transactions need a replica set, which Atlas provides.
+You need Node.js 22, the version used by CI and Render.
 
-```bash
-cd server
-cp .env.example .env
-npm install
-npm run seed
-npm run dev
-```
+### Quick start: local demo
 
-In `.env`, fill in at least `MONGODB_URI`, `JWT_ACCESS_SECRET` and `JWT_REFRESH_SECRET` (32+ characters each).
+This needs no accounts, API keys or server `.env` file. It uses a temporary database filled with demo data, test payments and local file storage, so it never touches Atlas, Razorpay or Cloudinary. The first run downloads MongoDB. **All data is reset when the API stops.**
 
-```bash
-cd client
-cp .env.example .env
-npm install
-npm run dev
-```
+1. Start the API:
 
-The API runs on `http://localhost:5000`, the app on `http://localhost:5173`, and the docs on `http://localhost:5000/api-docs`.
+   ```bash
+   cd server
+   npm install
+   E2E_API_PORT=5000 npm run e2e:server
+   ```
 
-**Without Razorpay keys**, a built-in fake gateway is used. Locally, complete a payment with `POST /api/v1/payments/dev/simulate { "orderId": "..." }`. **Without Cloudinary keys**, uploads are kept in memory and served by the API. Production refuses to start without Razorpay keys.
+   In PowerShell, replace the last line with:
+
+   ```powershell
+   $env:E2E_API_PORT = '5000'
+   npm run e2e:server
+   ```
+
+2. Start the app in a second terminal:
+
+   ```bash
+   cd client
+   cp .env.example .env
+   npm install
+   npm run dev
+   ```
+
+3. Open `http://localhost:5173` and use any [demo login](#demo-logins).
+
+This API doesn't reload by itself. After changing server code, stop it with `Ctrl + C` and start it again.
+
+### Use your own database
+
+You need a MongoDB Atlas cluster. The free M0 tier works. Transactions need a replica set, which Atlas provides.
+
+1. In `server/`, run `npm install` and `cp .env.example .env`. Then fill in `MONGODB_URI`, `JWT_ACCESS_SECRET` and `JWT_REFRESH_SECRET`.
+2. To load the demo data, run `npm run seed`.
+
+   > **Warning:** this first deletes the app's data from the database in `MONGODB_URI`. Only use it on a new or test database, never on one with data you want to keep.
+
+3. Run `npm run dev` in `server/`, then set up and start the client as shown above. **Anything you do in the app changes the database in `MONGODB_URI`, so use a separate one for development.**
+
+In both setups, the API runs on `http://localhost:5000`, the app on `http://localhost:5173`, and the API docs on `http://localhost:5000/api-docs`.
+
+**Without Razorpay keys**, the API uses a built-in test gateway, and payments in the app complete automatically. **Without Cloudinary keys**, uploads are kept in memory and served by the API. Production refuses to start without Razorpay keys.
+
+### Environment variables
+
+Never commit `.env` files. Copy `.env.example` in each folder and fill in your own values.
+
+| Server variable | Needed? | What it's for |
+|---|---|---|
+| `MONGODB_URI` | Yes | Database connection, including the database name |
+| `JWT_ACCESS_SECRET`, `JWT_REFRESH_SECRET` | Yes | Sign login tokens. Use different random values of at least 32 characters |
+| `CLIENT_URL` | In production | Allowed app addresses, separated by commas |
+| `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, `RAZORPAY_WEBHOOK_SECRET` | In production | Razorpay test payments, refunds and webhooks |
+| `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET` | Recommended when live | Permanent file storage; otherwise, uploads are lost when the API restarts |
+| `REDIS_URL` | Optional | Shared cache |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `MAIL_FROM` | Optional | Email confirmations |
+| `NODE_ENV`, `PORT`, `TRUST_PROXY_HOPS`, `API_RATE_LIMIT` | Optional | Server mode, port, proxies and rate limit |
+| `PAYMENT_TIMEOUT_MIN`, `VENDOR_REPLY_TIMEOUT_MIN`, `PAYOUT_DELAY_MIN`, `CLAIM_RESPONSE_MIN`, `CONDITION_DEADLINE_MIN`, `JOBS_CRON` | Optional | Time limits and how often jobs run. Shorten them for a demo |
+
+| Client variable | What it's for |
+|---|---|
+| `VITE_API_URL` | API address: `http://localhost:5000/api/v1` locally or `/api/v1` on Vercel |
+| `VITE_SOCKET_URL` | Socket.IO address |
+| `VITE_RAZORPAY_KEY_ID` | Public Razorpay test key. Never put the secret key here |
 
 ### Server scripts
 
@@ -203,7 +300,8 @@ The API runs on `http://localhost:5000`, the app on `http://localhost:5173`, and
 |---|---|
 | `npm run dev` | Start with nodemon |
 | `npm start` | Start for production |
-| `npm run seed` | Wipe and refill the database with demo data |
+| `npm run seed` | **Delete the app's data** from the database in `.env`, then load the demo data |
+| `npm run e2e:server` | Start the API with a temporary demo database, on port 5055 unless `E2E_API_PORT` is set |
 | `npm run create-admin -- email "Full Name"` | Create an admin in the database set in `.env` and show their temporary password once |
 | `npm test` | Run all Jest tests (uses a temporary in-memory MongoDB) |
 | `npm run coverage` | Tests plus coverage report (fails under 60%) |
@@ -223,18 +321,18 @@ The API runs on `http://localhost:5000`, the app on `http://localhost:5173`, and
 
 | Level | Tool | What it covers | Run it |
 |---|---|---|---|
-| API and integration | Jest, Supertest, mongodb-memory-server | Every route: auth, roles, validation, money maths, state changes, requests sent at the same time, webhooks, sockets (164 tests, 93% line coverage) | `cd server && npm test` |
-| Components | Vitest, React Testing Library | Single login and customer registration, vendor application, one-time login details, required password change, saved booking dates, slow-connection checkout, quote rules, dispute evidence, refund and payout confirmations, vendor cancellations, blocked dates, paused listings, coupon edits, report deadlines, notifications, clearing saved details, cart and checkout summary, booking timeline and actions, listing editor, pop-ups and toasts, admin actions and menu counts, money and API helpers | `cd client && npm test` |
-| End to end | Playwright (Chromium) | Booking dates and the cart kept through login, quotes agreed after the last counter-offer, payout confirmation; vendor cancellation and refund, unblocking dates, admin pauses, coupon edits, saved-address search, minimum rental days, reporting a service problem and protecting the last admin; marking notifications as read and clearing saved details; search, cart and pay, vendor accept, delivery and return photos, damage claim, dispute with evidence, admin decision and review; vendor application, admin-created account, required password change, KYC review and approval, listing create, edit and approval; every admin page and the dashboard menus; the marketing page, search and login renewal; role checks; main pages checked at 320, 375, 768, 861 and 1280px for sideways scrolling and header layout, with axe accessibility checks at 375 and 1280px | `cd client && npx playwright install chromium && npm run e2e` |
+| API and integration | Jest, Supertest, mongodb-memory-server | **164 tests, 93% line coverage.** API routes: auth, roles, validation, money maths, state changes, requests sent at the same time, webhooks, sockets | `cd server && npm test` |
+| Components | Vitest, React Testing Library | **104 tests.** Single login and customer registration, vendor application, one-time login details, required password change, saved booking dates, slow-connection checkout, quote rules, dispute evidence, refund and payout confirmations, vendor cancellations, blocked dates, paused listings, coupon edits, report deadlines, notifications, clearing saved details, cart and checkout summary, booking timeline and actions, listing editor, pop-ups and toasts, admin actions and menu counts, money and API helpers | `cd client && npm test` |
+| End to end | Playwright (Chromium) | **34 tests.** Booking dates and the cart kept through login, quotes agreed after the last counter-offer, payout confirmation; vendor cancellation and refund, unblocking dates, admin pauses, coupon edits, saved-address search, minimum rental days, reporting a service problem and protecting the last admin; marking notifications as read and clearing saved details; search, cart and pay, vendor accept, delivery and return photos, damage claim, dispute with evidence, admin decision and review; vendor application, admin-created account, required password change, KYC review and approval, listing create, edit and approval; every admin page and the dashboard menus; the marketing page, search and login renewal; role checks; main pages checked at 320, 375, 768, 861 and 1280px for sideways scrolling and header layout, with axe accessibility checks at 375 and 1280px | `cd client && npx playwright install chromium && npm run e2e` |
 | Load | k6 | Search and cart pricing ramping to 5x peak, with p95 targets of 1.5 s for search and 2 s for cart | `cd server && npm run e2e:server`, then `k6 run load/search-and-checkout.k6.js` |
 
 Last load run (k6 v2.4, local machine, 250 virtual users at peak for 2 minutes): 11,738 requests, 0 failed, search p95 12 ms, cart pricing p95 31 ms. Render's free tier is slower, so treat these as the code's ceiling, not production numbers.
 
-`npm run e2e:server` starts the API on port 5055 with a throwaway in-memory database, the demo seed, the fake payment gateway and local file storage, so end-to-end and load tests never touch Atlas, Razorpay or Cloudinary. If port 5173 is in use, set `E2E_CLIENT_PORT` to a free port. Set `E2E_API_RATE_LIMIT=100000` for load runs so the per-IP limit does not cap the test.
+End-to-end and load tests use the same temporary setup as the local demo, so they never touch live data. If port 5173 is in use, set `E2E_CLIENT_PORT` to a free port. Set `E2E_API_RATE_LIMIT=100000` for load runs so the per-IP limit does not cap the test.
 
 ## Contributing
 
-Work happens on feature branches and is merged into `main` through reviewed pull requests with green CI. See [CONTRIBUTING.md](CONTRIBUTING.md).
+Work is done on feature branches and merged into `main` through pull requests. Each one should be reviewed by the other member and pass CI. See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Deploying
 
@@ -242,7 +340,10 @@ Work happens on feature branches and is merged into `main` through reviewed pull
 2. **Render:** create a Blueprint from `render.yaml`, then fill in the env values it asks for. Keep `TRUST_PROXY_HOPS=2`, because requests pass through both Vercel and Render's proxy, and the rate limiter needs the visitor's real IP. Set `CLIENT_URL` to the Vercel URL (`https://mern-project-vert-eta.vercel.app`). To also allow Vercel preview deployments, list several origins separated by commas, for example `https://utsav-rent.vercel.app,https://utsav-rent-git-main-<team>.vercel.app`.
 3. **Vercel:** import the repo, set **Root Directory** to `client` (framework: Vite), and set `VITE_API_URL` to `/api/v1`, `VITE_SOCKET_URL` to `https://mern-project-1-yc1x.onrender.com` and `VITE_RAZORPAY_KEY_ID` to the test key ID. `client/vercel.json` forwards `/api/*` to the Render API, so the login cookies belong to the Vercel domain and also work in Safari and in browsers that block third-party cookies. Every other route goes to `index.html`. Socket.IO connects straight to Render and signs in with a short-lived ticket from `GET /auth/socket-ticket`. There is no root `vercel.json`, because the API runs on Render, where Socket.IO and the cron jobs can stay running.
 4. **Razorpay:** in Test Mode, add a webhook to `https://mern-project-1-yc1x.onrender.com/api/v1/payments/webhook` for `payment.captured`, `payment.failed` and `refund.processed`, and put its secret in `RAZORPAY_WEBHOOK_SECRET`.
-5. Run the seed once against the production database. Use the exact `MONGODB_URI` from Render, including the database name after `.mongodb.net/` (`/utsav-rent`); without a name MongoDB uses `test`. Then then open `/health` five minutes before the demo, because the free Render tier sleeps.
+5. **Demo data (new, empty databases only):** in `server/.env` on your computer, set `MONGODB_URI` to the exact value used on Render, then run `npm run seed` once. Include the database name after `.mongodb.net/` (`/utsav-rent`); without one, MongoDB uses `test`. Afterwards, switch `server/.env` back to your development database. **Never run the seed again once the site is in use, because it deletes the app's data.**
+6. **More admins:** with `MONGODB_URI` in `server/.env` set to the live database, run `npm run create-admin` as shown in [How accounts are created](#how-accounts-are-created). Then switch it back.
+7. **Updates:** wait until both Vercel and Render are running the new version before testing. If you need to roll back, roll back both.
+8. **Before a demo:** open the [health check](https://mern-project-1-yc1x.onrender.com/health) about five minutes early to wake up Render's free tier.
 
 ## API overview
 
@@ -250,14 +351,15 @@ All endpoints are under `/api/v1` and return `{ success, data, meta? }` or `{ su
 
 | Area | Main endpoints |
 |---|---|
-| Auth | `POST /auth/register` (customers only), `/auth/login` (all roles), `/auth/refresh`, `/auth/logout`, `GET /auth/me` |
+| Auth | `POST /auth/register` (customers only), `/auth/login` (all roles), `/auth/refresh`, `/auth/logout`, `GET /auth/me`, `/auth/socket-ticket` |
+| Users | `GET/PATCH/DELETE /users/me`, `PATCH /users/me/password` |
 | Catalogue | `GET /categories`, `/listings` (search by text, category, price, rating, distance, dates), `/listings/:id`, `/listings/:id/availability`, `/geocode` |
-| Cart and bookings | `GET/PUT /cart`, `POST /bookings/checkout`, `GET /bookings`, `/bookings/:id`, `/bookings/:id/invoice`, cancel, confirm-delivery, claim accept/dispute, pay-balance |
+| Cart and bookings | `GET/PUT /cart`, `POST /bookings/checkout`, `GET /bookings`, `/bookings/:id`, `/bookings/:id/invoice`, cancel, confirm-delivery, claim accept/dispute, pay-balance, `/disputes` and replies |
 | Payments | `POST /payments/verify`, `/payments/webhook` |
 | Vendor | `POST /vendors/applications` (public application form), `POST /vendors/apply` (KYC details, vendors only), `/vendor/listings` CRUD, `/vendor/listings/:id/blocks` and `/blocks/remove`, `POST /bookings/:id/cancel`, `/vendor/bookings` accept/reject/deliver/return/condition, `/vendor/earnings` |
 | Services | `/requirements`, `/requirements/:id/quotes`, `/quotes/:id/counter`, agree (vendor), accept (customer), reject (either side) |
-| Community | `/reviews`, `/vendors/:id/reviews`, `/organisations`, `/notifications`, `/threads/:id/messages` |
-| Uploads | `POST /uploads?purpose=listing|handover|dispute|avatar|kyc`, `/uploads/sign` |
+| Community | `/reviews`, `/vendors/:id/reviews`, `/listings/:id/reviews`, `/organisations`, `/notifications` (read one or all), `/threads/:id/messages` |
+| Uploads | `POST /uploads?purpose=...` (`listing`, `handover`, `dispute`, `avatar` or `kyc`), `/uploads/sign` |
 | Admin | vendor applications and accounts, vendors and KYC, listings and featured, bookings and ops checks, disputes, payouts, payments, webhooks, categories, settings, coupons, users, reports, audit log |
 
 ## Business rules implemented
