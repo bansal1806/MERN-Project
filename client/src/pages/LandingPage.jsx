@@ -3,8 +3,10 @@ import { Link, createSearchParams, useNavigate } from 'react-router-dom';
 import { ArrowRight, BadgeCheck, Camera, Scale, Search, WalletCards } from 'lucide-react';
 import CategoryArt from '../components/landing/CategoryArt';
 import CourtyardScene from '../components/landing/CourtyardScene';
+import EveningScene from '../components/landing/EveningScene';
 import SiteFooter from '../components/SiteFooter';
 import { LAST_STEP, useSceneStep } from '../hooks/useSceneStep';
+import { useSeen } from '../hooks/useSeen';
 import { daysFromToday } from '../utils/format';
 
 const VENDOR_SIGN_UP = '/become-a-vendor';
@@ -126,6 +128,8 @@ function Hero() {
 }
 
 export default function LandingPage() {
+  const closingRef = useRef(null);
+  const closingSeen = useSeen(closingRef);
   return (
     <div className="landing">
       <Hero />
@@ -210,8 +214,10 @@ export default function LandingPage() {
         </figure>
       </section>
 
-      <section className="closing" aria-labelledby="closing-heading">
+      <section ref={closingRef} className={`closing ${closingSeen ? 'seen' : ''}`} aria-labelledby="closing-heading">
+        <EveningScene />
         <h2 id="closing-heading">What are you celebrating?</h2>
+        <p>Find decor for weddings, festivals, birthdays and more.</p>
         <Link to="/browse" className="btn-primary landing-cta">
           Browse decor <ArrowRight size={18} aria-hidden="true" />
         </Link>

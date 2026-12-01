@@ -21,6 +21,24 @@ test('visitors see the courtyard being decorated as they scroll', async ({ page 
 
   await page.evaluate(() => window.scrollTo(0, 0));
   await expect(scene).toHaveAttribute('data-step', '4');
+
+  const closing = page.locator('.closing');
+  const lanternOpacity = () =>
+    page
+      .locator('.evening-lantern')
+      .first()
+      .evaluate((lantern) => getComputedStyle(lantern).opacity);
+  await expect(closing).not.toHaveClass(/seen/);
+  expect(await lanternOpacity()).toBe('0');
+  await page.getByRole('heading', { name: 'What are you celebrating?' }).scrollIntoViewIfNeeded();
+  await page.mouse.wheel(0, 400);
+  await expect(closing).toHaveClass(/seen/);
+  await expect.poll(lanternOpacity).toBe('1');
+  const running = () =>
+    closing.evaluate(
+      (section) => section.getAnimations({ subtree: true }).filter((a) => a.playState === 'running').length,
+    );
+  await expect.poll(running, { timeout: 6000 }).toBe(0);
 });
 
 test('the brand name and login button fit on small phones', async ({ page }) => {
@@ -47,6 +65,10 @@ test('people who prefer less motion see the finished courtyard straight away', a
     stage: element.firstElementChild.offsetHeight,
   }));
   expect(track).toBe(stage);
+  const opacities = await page
+    .locator('.evening-lantern, .evening-window, .evening-bulb')
+    .evaluateAll((items) => items.map((item) => getComputedStyle(item).opacity));
+  expect(new Set(opacities)).toEqual(new Set(['1']));
 });
 
 test('visitors can search, open a category and open the vendor application', async ({ page }) => {
